@@ -1,0 +1,13 @@
+{
+  "geode": "6.1.0",
+  "gd": { "android": "2.2091", "win": "2.2091" },
+  "id": "aidecor.editor",
+  "name": "AI Decor",
+  "version": "1.0.0",
+  "developer": "aidecor",
+  "description": "AI decorator and chat inside the editor",
+  "settings": {
+    "url": { "type": "string", "name": "API URL", "default": "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions" },
+    "model": { "type": "string", "name": "Model", "default": "gemini-3.8-flash" }
+  }
+}
