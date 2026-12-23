@@ -1,13 +1,12 @@
 {
   "geode": "6.1.0",
-  "gd": { "android": "2.2091", "win": "2.2091" },
+  "gd": {
+    "android": "2.2091",
+    "win": "2.2091"
+  },
   "id": "aidecor.editor",
   "name": "AI Decor",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "developer": "aidecor",
-  "description": "AI level decoration with model selection and rate-limit status",
-  "settings": {
-    "url": { "type": "string", "name": "API URL (OpenAI compatible)", "default": "https://openrouter.ai/api/v1/chat/completions" },
-    "model": { "type": "string", "name": "Custom model ID (optional)", "default": "" }
-  }
+  "description": "Offline procedural decoration presets"
 }

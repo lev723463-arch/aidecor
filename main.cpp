@@ -1,138 +1,92 @@
 #include <Geode/Geode.hpp>
 #include <Geode/modify/EditorUI.hpp>
-#include <Geode/utils/web.hpp>
-#include <Geode/utils/async.hpp>
 #include <algorithm>
 #include <cmath>
 #include <string>
 #include <vector>
 using namespace geode::prelude;
 
-// OpenRouter model IDs can change. A custom ID in mod settings overrides this list.
-static char const* models[] = {
- "google/gemini-2.5-flash", "google/gemini-2.5-pro",
- "anthropic/claude-sonnet-4", "anthropic/claude-opus-4",
- "openai/gpt-4.1", "deepseek/deepseek-chat", "x-ai/grok-3",
- "qwen/qwen3-235b-a22b", "mistralai/mistral-large", "meta-llama/llama-3.3-70b-instruct"
+// Offline presets. Patterns are original procedural interpretations, not level copies.
+struct Style { char const* name; unsigned rgb; int motif; };
+static Style const styles[] = {
+ {"TON 618",0xffaa55,0},{"Кровавый",0xb81838,1},{"Весёлый",0x55caff,2},
+ {"Crazy Time",0xf653ff,3},{"Crazy 2",0x36cfff,4},{"Crazy 3",0xff70ba,5},
+ {"Лимбо",0x819bb9,6},{"Джунгли",0x48bf60,7},{"Под водой",0x18b6dd,8},{"Тидал Вейв",0x36e4d3,9},
+ {"Неон",0xff42b8,3},{"Лава",0xff6929,1},{"Лёд",0x9beaff,6},{"Киберпанк",0xc94cff,4},
+ {"Пустыня",0xe7b05d,9},{"Гроза",0x829aff,4},{"Космос",0x9873ff,0},{"Кристаллы",0x77edff,6},
+ {"Демон",0xe83739,1},{"Ангел",0xffdf84,0},{"Токсин",0xa1ed36,8},{"Завод",0xc39b71,4},
+ {"Вулкан",0xff5225,1},{"Закат",0xff9578,9},{"Полярное сияние",0x53f6b2,5},{"Глубоководье",0x4484d8,8},
+ {"Пиратский",0xc68a52,7},{"Замок",0x9c9eac,6},{"Призрачный",0xb1aaff,0},{"Конфетный",0xff84bb,5},
+ {"Игрушечный",0xffc94a,3},{"Ретро",0x55ff99,4},{"Глитч",0xff36a4,4},{"Золото",0xffcf45,6},
+ {"Серебро",0xc8d7e3,6},{"Лес",0x6bb56c,7},{"Осень",0xe88a35,7},{"Зима",0xc7e9ff,6},
+ {"Пустота",0x7753a8,0},{"Радуга",0xff66a9,5},{"Самурай",0xf17d98,7},{"Египет",0xe7b74f,6},
+ {"Лаборатория",0x60e6cf,4},{"Лазеры",0xff405e,4},{"Сны",0xb5a5ff,0},{"Чёрно-белый",0xd0d0d0,3},
+ {"Водопад",0x53caff,9},{"Пчелиный",0xffc928,6},{"Космический ужас",0x9964ca,0},{"Праздничный",0xff78d3,5}
 };
-static constexpr int modelCount = sizeof(models)/sizeof(models[0]);
-static int modelIndex() { return std::clamp(Mod::get()->getSavedValue<int>("model-index", 0), 0, modelCount-1); }
-static std::string currentModel() {
- auto custom = Mod::get()->getSettingValue<std::string>("model");
- return custom.empty() ? models[modelIndex()] : custom;
+static constexpr int countStyles = sizeof(styles)/sizeof(styles[0]);
+static ccColor3B tint(unsigned c) { return {(GLubyte)(c>>16),(GLubyte)(c>>8),(GLubyte)c}; }
+static CCLabelTTF* label(std::string const& s,float size) { return CCLabelTTF::create(s.c_str(),"Arial",size); }
+struct Area { float x=0,y=0,w=0,h=0; bool valid=false; };
+static Area selection(EditorUI* ui) {
+ auto a=CCArray::create(); if(auto many=ui->getSelectedObjects()) a->addObjectsFromArray(many);
+ if(!a->count() && ui->m_selectedObject) a->addObject(ui->m_selectedObject);
+ Area r; float x2=0,y2=0;
+ for(auto o:CCArrayExt<GameObject*>(a)) { float x=o->getPositionX(), y=o->getPositionY();
+  if(!r.valid){r.x=x2=x;r.y=y2=y;r.valid=true;} else {r.x=std::min(r.x,x);r.y=std::min(r.y,y);x2=std::max(x2,x);y2=std::max(y2,y);} }
+ if(r.valid){r.w=x2-r.x;r.h=y2-r.y;} return r;
 }
-static CCLabelTTF* text(std::string const& s, float size) { return CCLabelTTF::create(s.c_str(), "Arial", size); }
-class AIPopup : public geode::Popup {
- EditorUI* m_ui = nullptr;
- TextInput* m_input = nullptr;
- ScrollLayer* m_scroll = nullptr;
- async::TaskHolder<web::WebResponse> m_task;
- std::string m_prompt;
- void show_(std::string const& s) {
-  auto c = m_scroll->m_contentLayer; c->removeAllChildren();
-  auto l = CCLabelTTF::create(s.c_str(), "Arial", 12.f, {340.f, 0.f}, kCCTextAlignmentLeft);
-  float h = std::max(62.f, l->getContentSize().height); c->setContentSize({350.f,h});
-  l->setAnchorPoint({0,1}); l->setPosition({5,h}); c->addChild(l); m_scroll->scrollToTop();
+class DecorPopup : public geode::Popup {
+ EditorUI* ui=nullptr; Area area; int index=0; CCNode* preview=nullptr; CCLabelTTF* title=nullptr;
+ void btn(char const* name, CCPoint pos, std::function<void()> fn) {
+  auto bg=CCScale9Sprite::create("GJ_button_01.png"); bg->setContentSize({88,27});
+  auto l=label(name,12); l->setPosition({44,13.5f}); bg->addChild(l);
+  auto item=CCMenuItemExt::createSpriteExtra(bg,[fn](auto){fn();}); item->setPosition(pos); m_buttonMenu->addChild(item);
  }
- void button(std::string const& caption, CCPoint pos, geode::Function<void()> fn) {
-  auto bg = CCScale9Sprite::create("GJ_button_01.png"); bg->setContentSize({110,28});
-  auto l = text(caption, 12); l->setPosition({55,14}); bg->addChild(l);
-  auto item = CCMenuItemExt::createSpriteExtra(bg,[fn=std::move(fn)](auto) mutable { fn(); });
-  item->setPosition(pos); m_buttonMenu->addChild(item);
+ void redraw() {
+  title->setString(fmt::format("{} / {}: {}",index+1,countStyles,styles[index].name).c_str());
+  preview->removeAllChildren();
+  auto bg=CCLayerColor::create({18,22,34,255},320,100); preview->addChild(bg);
+  auto const& s=styles[index];
+  // Schematic preview of the selected bounds and procedural motif.
+  for(int i=0;i<16;i++) { auto p=CCLayerColor::create({tint(s.rgb).r,tint(s.rgb).g,tint(s.rgb).b,100},12,12);
+   p->setPosition({8.f+(i%8)*38.f,12.f+(i/8)*35.f}); bg->addChild(p); }
+  auto mark=label(s.motif==2?"☀  ☁  ☀":s.motif==0?"✦  ◉  ✦":s.motif==1?"◆  ◆  ◆":s.motif==4?"▦  ▦  ▦":"✧  ✧  ✧",22);
+  mark->setColor(tint(s.rgb));mark->setPosition({160,78});bg->addChild(mark);
  }
- void status() {
-  auto model=currentModel(); auto key="limit-"+model;
-  auto st=Mod::get()->getSavedValue<std::string>(key, "");
-  show_("Model: " + model + "\n" + (st.empty() ? "Limit: unknown" : st));
- }
- void nextModel() {
-  Mod::get()->setSavedValue<int>("model-index", (modelIndex()+1)%modelCount);
-  status();
- }
- bool init(EditorUI* ui) {
-  if (!Popup::init(380,300)) return false; m_ui=ui; setTitle("AI Decor");
-  m_input=TextInput::create(350,"Prompt", "chatFont.fnt"); m_input->setCommonFilter(CommonFilter::Text);
-  m_input->setMaxCharCount(500); m_mainLayer->addChildAtPosition(m_input,Anchor::Center,{0,85});
-  button("Paste text",{70,163},[this]{m_prompt=utils::clipboard::read(); m_input->setString(""); show_(m_prompt);});
-  button("Decorate",{190,163},[this]{ask(true);});
-  button("Ask",{310,163},[this]{ask(false);});
-  button("Next model",{70,130},[this]{nextModel();});
-  button("Limit",{190,130},[this]{status();});
-  button("Save key",{310,130},[this]{auto k=utils::string::trim(utils::clipboard::read()); if(k.empty()) return show_("Clipboard empty"); Mod::get()->setSavedValue<std::string>("key",k); show_("Key saved");});
-  button("Clear decor",{190,18},[this]{clearDeco();});
-  m_scroll=ScrollLayer::create({350,82}); m_scroll->setPosition({15,37}); m_mainLayer->addChild(m_scroll);
-  status(); return true;
- }
- void ask(bool decorate) {
-  std::string request=m_input->getString(); if(request.empty()) request=m_prompt;
-  auto key=Mod::get()->getSavedValue<std::string>("key");
-  if(key.empty()) return show_("Save API key first");
-  if(request.empty()) return show_("Enter a prompt");
-  if(m_task.isPending()) return show_("Request in progress");
-  auto selected=CCArray::create();
-  if(auto many=m_ui->getSelectedObjects()) selected->addObjectsFromArray(many);
-  if(!selected->count() && m_ui->m_selectedObject) selected->addObject(m_ui->m_selectedObject);
-  if(decorate && !selected->count()) return show_("Select objects first");
-  float x1=1e9f,y1=1e9f,x2=-1e9f,y2=-1e9f; std::string objects;
-  int n=0;
-  for(auto obj:CCArrayExt<GameObject*>(selected)) {
-   float x=obj->getPositionX(),y=obj->getPositionY()-90.f;
-   x1=std::min(x1,x); x2=std::max(x2,x); y1=std::min(y1,y); y2=std::max(y2,y);
-   if(n++<300) objects+=fmt::format("[{},{:.1f},{:.1f}] ",obj->m_objectID,x,y);
+ void apply() {
+  if(!area.valid) return;
+  // Use only the original project's allowed object IDs. Group 9999 identifies generated objects.
+  // The placement is bounded and deterministic; never deletes selected objects.
+  std::string objects; int n=0; auto const& s=styles[index];
+  int cols=std::clamp((int)(area.w/30)+1,1,80), rows=std::clamp((int)(area.h/30)+1,1,40);
+  for(int y=0;y<rows && n<300;y++) for(int x=0;x<cols && n<300;x++) {
+   int id=15+((s.motif+x*3+y*5+index)%7);
+   float px=area.x+x*30.f, py=area.y+y*30.f;
+   objects+=fmt::format("1,{},2,{:.1f},3,{:.1f},6,0,32,0.5,24,1,25,0,57,9999;",id,px,py); n++;
   }
-  std::string context=selected->count()?fmt::format("Bounds x {}..{}, y {}..{}. Objects [id,x,y]: {}",x1,x2,y1,y2,objects):"No selection.";
-  std::string system=decorate?
-   "Decorate the selected Geometry Dash area in a coherent style. Include spikes, saws, portals, orbs, pads, blocks, background and glow where appropriate. Do not replace or move gameplay objects. One block = 30 units. Return ONLY a JSON array of decorative objects: {\"id\":int,\"x\":number,\"y\":number,\"rot\":number,\"scale\":number,\"z\":int}. Use known GD decorative object IDs only; do not create gameplay objects or triggers. At most 300 objects. Stay near the selected area. Use glow and detail where possible. Do not invent IDs if unsure.":
-   "You are a Geometry Dash editor teacher. Explain building and decoration in short practical steps. Answer in the user's language.";
-  auto model=currentModel();
-  auto body=matjson::makeObject({{"model",model},{"messages",std::vector<matjson::Value>{
-   matjson::makeObject({{"role","system"},{"content",system}}),
-   matjson::makeObject({{"role","user"},{"content",context+"\nRequest: "+request}})}}});
-  auto req=web::WebRequest(); req.header("Authorization","Bearer "+key); req.bodyJSON(body); req.timeout(asp::Duration::fromSecs(120));
-  show_("Thinking... "+model);
-  m_task.spawn(req.post(Mod::get()->getSettingValue<std::string>("url")),[this,decorate,model](web::WebResponse res){done(decorate,model,res);});
+  auto editor=ui->m_editorLayer; auto created=editor->createObjectsFromString(objects,true,true);
+  if(created && created->count()) editor->addToUndoList(UndoObject::createWithArray(created,UndoCommand::Paste),false);
+  this->onClose(nullptr);
  }
- void done(bool decorate,std::string const& model,web::WebResponse const& res) {
-  if(res.code()==429) { Mod::get()->setSavedValue<std::string>("limit-"+model,"Rate limit reached (HTTP 429)"); return show_("Limit reached. Choose another model."); }
-  if(!res.ok()) return show_(fmt::format("HTTP {}: {}",res.code(),res.string().unwrapOr(std::string(res.errorMessage()))));
-  Mod::get()->setSavedValue<std::string>("limit-"+model,"");
-  auto json=res.json().unwrapOr(matjson::Value());
-  auto answer=json["choices"][0]["message"]["content"].asString().unwrapOr("");
-  if(answer.empty()) return show_("Empty response"); if(!decorate) return show_(answer);
-  auto a=answer.find('['),b=answer.rfind(']'); if(a==std::string::npos || b<a) return show_("Invalid JSON response");
-  auto parsed=matjson::parse(answer.substr(a,b-a+1)); if(!parsed) return show_("Invalid JSON response");
-  std::string level; int count=0;
-  for(auto const& o:parsed.unwrap()) {
-   int id=static_cast<int>(o["id"].asInt().unwrapOr(0)); auto x=o["x"].asDouble(),y=o["y"].asDouble();
-   // Restrict to known decorative IDs from the original project. Never spawn AI-specified gameplay IDs.
-   if((id<15 || id>21) || !x || !y || count>=300) continue;
-   double xx=x.unwrap(), yy=y.unwrap(); if(!std::isfinite(xx)||!std::isfinite(yy)||std::abs(xx)>1000000||std::abs(yy)>1000000) continue;
-   level+=fmt::format("1,{},2,{},3,{},6,{},32,{},24,1,25,0,121,1,57,9999;",id,xx,yy,o["rot"].asDouble().unwrapOr(0),std::clamp(o["scale"].asDouble().unwrapOr(1),0.1,4.0)); count++;
-  }
-  if(!count) return show_("No supported decorative IDs returned");
-  auto editor=m_ui->m_editorLayer; auto created=editor->createObjectsFromString(level,true,true);
-  if(!created || !created->count()) return show_("Could not create objects");
-  editor->addToUndoList(UndoObject::createWithArray(created,UndoCommand::Paste),false);
-  show_(fmt::format("Added {} objects. Use Undo to revert.",created->count()));
- }
- void clearDeco() {
-  auto editor=m_ui->m_editorLayer; std::vector<GameObject*> found;
-  for(auto obj:CCArrayExt<GameObject*>(editor->m_objects)) {
-   if(!obj->m_groups) continue;
-   for(int i=0;i<obj->m_groupCount;i++) if(obj->m_groups->at(i)==9999) {found.push_back(obj);break;}
-  }
-  m_ui->deselectAll(); for(auto obj:found) editor->removeObject(obj,true);
-  show_(fmt::format("Removed {} objects",found.size()));
+ bool init(EditorUI* u) {
+  if(!Popup::init(380,290)) return false; ui=u; area=selection(ui); setTitle("AI Decor — офлайн");
+  title=label("",15);title->setPosition({190,231});m_mainLayer->addChild(title);
+  preview=CCNode::create();preview->setPosition({30,104});m_mainLayer->addChild(preview);
+  btn("Назад",{68,88},[this]{index=(index+countStyles-1)%countStyles;redraw();});
+  btn("Далее",{190,88},[this]{index=(index+1)%countStyles;redraw();});
+  btn("Применить",{125,42},[this]{apply();});
+  btn("Отмена",{250,42},[this]{this->onClose(nullptr);});
+  if(!area.valid) title->setString("Сначала выдели объекты"); else redraw();
+  return true;
  }
 public:
- static AIPopup* create(EditorUI* ui) { auto p=new AIPopup(); if(p->init(ui)){p->autorelease();return p;} delete p;return nullptr; }
+ static DecorPopup* create(EditorUI* ui){auto p=new DecorPopup();if(p->init(ui)){p->autorelease();return p;}delete p;return nullptr;}
 };
-class $modify(AIEditorUI, EditorUI) {
+class $modify(OfflineEditorUI, EditorUI) {
  bool init(LevelEditorLayer* editor) {
   if(!EditorUI::init(editor)) return false;
-  auto menu=CCMenu::create(); menu->setPosition({0,0});
-  auto item=CCMenuItemExt::createSpriteExtra(ButtonSprite::create("AI"),[this](auto){if(auto p=AIPopup::create(this)) p->show();});
-  auto win=CCDirector::get()->getWinSize(); item->setPosition({win.width-35,win.height/2+25});
-  menu->addChild(item); menu->setID("ai-menu"_spr); this->addChild(menu,100); return true;
+  auto menu=CCMenu::create();menu->setPosition({0,0});
+  auto item=CCMenuItemExt::createSpriteExtra(ButtonSprite::create("Decor"),[this](auto){if(auto p=DecorPopup::create(this))p->show();});
+  auto win=CCDirector::get()->getWinSize();item->setPosition({win.width-35,win.height/2+25});menu->addChild(item);menu->setID("ai-menu"_spr);this->addChild(menu,100);return true;
  }
 };
