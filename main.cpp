@@ -1,92 +1,236 @@
 #include <Geode/Geode.hpp>
 #include <Geode/modify/EditorUI.hpp>
-#include <algorithm>
-#include <cmath>
+#include <Geode/modify/PlayLayer.hpp>
+#include "styles.hpp"
 #include <string>
-#include <vector>
+
 using namespace geode::prelude;
 
-// Offline presets. Patterns are original procedural interpretations, not level copies.
-struct Style { char const* name; unsigned rgb; int motif; };
-static Style const styles[] = {
- {"TON 618",0xffaa55,0},{"Кровавый",0xb81838,1},{"Весёлый",0x55caff,2},
- {"Crazy Time",0xf653ff,3},{"Crazy 2",0x36cfff,4},{"Crazy 3",0xff70ba,5},
- {"Лимбо",0x819bb9,6},{"Джунгли",0x48bf60,7},{"Под водой",0x18b6dd,8},{"Тидал Вейв",0x36e4d3,9},
- {"Неон",0xff42b8,3},{"Лава",0xff6929,1},{"Лёд",0x9beaff,6},{"Киберпанк",0xc94cff,4},
- {"Пустыня",0xe7b05d,9},{"Гроза",0x829aff,4},{"Космос",0x9873ff,0},{"Кристаллы",0x77edff,6},
- {"Демон",0xe83739,1},{"Ангел",0xffdf84,0},{"Токсин",0xa1ed36,8},{"Завод",0xc39b71,4},
- {"Вулкан",0xff5225,1},{"Закат",0xff9578,9},{"Полярное сияние",0x53f6b2,5},{"Глубоководье",0x4484d8,8},
- {"Пиратский",0xc68a52,7},{"Замок",0x9c9eac,6},{"Призрачный",0xb1aaff,0},{"Конфетный",0xff84bb,5},
- {"Игрушечный",0xffc94a,3},{"Ретро",0x55ff99,4},{"Глитч",0xff36a4,4},{"Золото",0xffcf45,6},
- {"Серебро",0xc8d7e3,6},{"Лес",0x6bb56c,7},{"Осень",0xe88a35,7},{"Зима",0xc7e9ff,6},
- {"Пустота",0x7753a8,0},{"Радуга",0xff66a9,5},{"Самурай",0xf17d98,7},{"Египет",0xe7b74f,6},
- {"Лаборатория",0x60e6cf,4},{"Лазеры",0xff405e,4},{"Сны",0xb5a5ff,0},{"Чёрно-белый",0xd0d0d0,3},
- {"Водопад",0x53caff,9},{"Пчелиный",0xffc928,6},{"Космический ужас",0x9964ca,0},{"Праздничный",0xff78d3,5}
-};
-static constexpr int countStyles = sizeof(styles)/sizeof(styles[0]);
-static ccColor3B tint(unsigned c) { return {(GLubyte)(c>>16),(GLubyte)(c>>8),(GLubyte)c}; }
-static CCLabelTTF* label(std::string const& s,float size) { return CCLabelTTF::create(s.c_str(),"Arial",size); }
-struct Area { float x=0,y=0,w=0,h=0; bool valid=false; };
-static Area selection(EditorUI* ui) {
- auto a=CCArray::create(); if(auto many=ui->getSelectedObjects()) a->addObjectsFromArray(many);
- if(!a->count() && ui->m_selectedObject) a->addObject(ui->m_selectedObject);
- Area r; float x2=0,y2=0;
- for(auto o:CCArrayExt<GameObject*>(a)) { float x=o->getPositionX(), y=o->getPositionY();
-  if(!r.valid){r.x=x2=x;r.y=y2=y;r.valid=true;} else {r.x=std::min(r.x,x);r.y=std::min(r.y,y);x2=std::max(x2,x);y2=std::max(y2,y);} }
- if(r.valid){r.w=x2-r.x;r.h=y2-r.y;} return r;
+static constexpr int PIXEL = 211; // plain square object every shape is built from
+static constexpr int GROUP = 9999; // marks our decorations
+static constexpr int SUN_GROUP = 9998;
+
+static ccColor3B rgb(unsigned c) { return {GLubyte(c >> 16), GLubyte(c >> 8), GLubyte(c)}; }
+static unsigned styleColor(int style, int k) {
+    return k == 0 ? STYLES[style].a : k == 1 ? STYLES[style].b : STYLES[style].c;
 }
+static bool inGroup(GameObject* obj, int group) {
+    if (!obj->m_groups) return false;
+    for (int i = 0; i < obj->m_groupCount; i++)
+        if (obj->m_groups->at(i) == group) return true;
+    return false;
+}
+static void drawSun(CCDrawNode* node, CCPoint c, float r) {
+    ccColor4F ray{1.f, .9f, .3f, .7f}, body{1.f, .82f, .15f, 1.f}, face{.35f, .2f, 0.f, 1.f};
+    for (int i = 0; i < 12; i++) {
+        float a = i * .5236f;
+        node->drawSegment(c, c + ccp(std::cos(a), std::sin(a)) * r * 1.8f, r * .06f, ray);
+    }
+    node->drawDot(c, r, body);
+    node->drawDot(c + ccp(-r * .35f, r * .25f), r * .12f, face);
+    node->drawDot(c + ccp(r * .35f, r * .25f), r * .12f, face);
+    node->drawSegment(c + ccp(-r * .35f, -r * .3f), c + ccp(0, -r * .45f), r * .07f, face);
+    node->drawSegment(c + ccp(0, -r * .45f), c + ccp(r * .35f, -r * .3f), r * .07f, face);
+}
+
 class DecorPopup : public geode::Popup {
- EditorUI* ui=nullptr; Area area; int index=0; CCNode* preview=nullptr; CCLabelTTF* title=nullptr;
- void btn(char const* name, CCPoint pos, std::function<void()> fn) {
-  auto bg=CCScale9Sprite::create("GJ_button_01.png"); bg->setContentSize({88,27});
-  auto l=label(name,12); l->setPosition({44,13.5f}); bg->addChild(l);
-  auto item=CCMenuItemExt::createSpriteExtra(bg,[fn](auto){fn();}); item->setPosition(pos); m_buttonMenu->addChild(item);
- }
- void redraw() {
-  title->setString(fmt::format("{} / {}: {}",index+1,countStyles,styles[index].name).c_str());
-  preview->removeAllChildren();
-  auto bg=CCLayerColor::create({18,22,34,255},320,100); preview->addChild(bg);
-  auto const& s=styles[index];
-  // Schematic preview of the selected bounds and procedural motif.
-  for(int i=0;i<16;i++) { auto p=CCLayerColor::create({tint(s.rgb).r,tint(s.rgb).g,tint(s.rgb).b,100},12,12);
-   p->setPosition({8.f+(i%8)*38.f,12.f+(i/8)*35.f}); bg->addChild(p); }
-  auto mark=label(s.motif==2?"☀  ☁  ☀":s.motif==0?"✦  ◉  ✦":s.motif==1?"◆  ◆  ◆":s.motif==4?"▦  ▦  ▦":"✧  ✧  ✧",22);
-  mark->setColor(tint(s.rgb));mark->setPosition({160,78});bg->addChild(mark);
- }
- void apply() {
-  if(!area.valid) return;
-  // Use only the original project's allowed object IDs. Group 9999 identifies generated objects.
-  // The placement is bounded and deterministic; never deletes selected objects.
-  std::string objects; int n=0; auto const& s=styles[index];
-  int cols=std::clamp((int)(area.w/30)+1,1,80), rows=std::clamp((int)(area.h/30)+1,1,40);
-  for(int y=0;y<rows && n<300;y++) for(int x=0;x<cols && n<300;x++) {
-   int id=15+((s.motif+x*3+y*5+index)%7);
-   float px=area.x+x*30.f, py=area.y+y*30.f;
-   objects+=fmt::format("1,{},2,{:.1f},3,{:.1f},6,0,32,0.5,24,1,25,0,57,9999;",id,px,py); n++;
-  }
-  auto editor=ui->m_editorLayer; auto created=editor->createObjectsFromString(objects,true,true);
-  if(created && created->count()) editor->addToUndoList(UndoObject::createWithArray(created,UndoCommand::Paste),false);
-  this->onClose(nullptr);
- }
- bool init(EditorUI* u) {
-  if(!Popup::init(380,290)) return false; ui=u; area=selection(ui); setTitle("AI Decor — офлайн");
-  title=label("",15);title->setPosition({190,231});m_mainLayer->addChild(title);
-  preview=CCNode::create();preview->setPosition({30,104});m_mainLayer->addChild(preview);
-  btn("Назад",{68,88},[this]{index=(index+countStyles-1)%countStyles;redraw();});
-  btn("Далее",{190,88},[this]{index=(index+1)%countStyles;redraw();});
-  btn("Применить",{125,42},[this]{apply();});
-  btn("Отмена",{250,42},[this]{this->onClose(nullptr);});
-  if(!area.valid) title->setString("Сначала выдели объекты"); else redraw();
-  return true;
- }
+    EditorUI* m_ui = nullptr;
+    std::vector<Item> m_items;
+    int m_index = 0;
+    struct Source { int id; float rot, scale; };
+    std::vector<Source> m_sources; // real textures of the selected objects
+    CCNode* m_preview = nullptr;
+    CCMenu* m_grid = nullptr;
+    CCLabelTTF* m_name = nullptr;
+    int m_page = 0;
+
+    void button(char const* text, CCPoint pos, std::function<void()> fn, float w = 110.f, CCMenu* menu = nullptr) {
+        auto bg = CCScale9Sprite::create("GJ_button_01.png");
+        bg->setContentSize({w, 22.f});
+        auto label = CCLabelTTF::create(text, "Arial", 10.f);
+        label->setPosition({w / 2.f, 11.f});
+        bg->addChild(label);
+        auto item = CCMenuItemExt::createSpriteExtra(bg, [fn](auto) { fn(); });
+        item->setPosition(pos);
+        (menu ? menu : m_buttonMenu)->addChild(item);
+    }
+
+    void status(std::string const& text) { m_name->setString(text.c_str()); }
+
+    // bottom grid: 12 styles per page
+    void showPage(int page) {
+        constexpr int pages = (STYLE_COUNT + 11) / 12;
+        m_page = (page + pages) % pages;
+        m_grid->removeAllChildren();
+        for (int i = 0; i < 12 && m_page * 12 + i < STYLE_COUNT; i++) {
+            int style = m_page * 12 + i;
+            button(STYLES[style].name, {80.f + (i % 3) * 130.f, 122.f - (i / 3) * 25.f},
+                [this, style] { m_index = style; redraw(); }, 126.f, m_grid);
+        }
+        handleTouchPriority(this);
+    }
+
+    // top frame: selected objects plus the chosen decoration
+    void redraw() {
+        m_preview->removeAllChildren();
+        auto shapes = generate(m_items, m_index);
+        if (shapes.empty()) return status("Сначала выдели блоки или шипы");
+        status(fmt::format("{} / {}: {}", m_index + 1, STYLE_COUNT, STYLES[m_index].name));
+
+        float x1 = 1e9f, y1 = 1e9f, x2 = -1e9f, y2 = -1e9f;
+        for (auto const& r : shapes) {
+            x1 = std::min(x1, r.x - 15); x2 = std::max(x2, r.x + 15);
+            y1 = std::min(y1, r.y - 15); y2 = std::max(y2, r.y + 15);
+        }
+        float k = std::min({350.f / (x2 - x1), 108.f / (y2 - y1), 2.f});
+        auto map = [&](float x, float y) {
+            return ccp(210.f + (x - (x1 + x2) / 2) * k, 208.f + (y - (y1 + y2) / 2) * k);
+        };
+        auto sky = CCDrawNode::create();
+        auto top = CCDrawNode::create();
+        m_preview->addChild(sky, 0);
+        for (size_t i = 0; i < m_items.size() && i < 300; i++) {
+            auto obj = GameObject::createWithKey(m_sources[i].id);
+            if (!obj) continue;
+            obj->setPosition(map(m_items[i].x, m_items[i].y));
+            obj->setScale(k * m_sources[i].scale);
+            obj->setRotation(m_sources[i].rot);
+            m_preview->addChild(obj, 1);
+        }
+        m_preview->addChild(top, 2);
+        for (auto const& r : shapes) {
+            float a = -r.rot * .0174533f, c = std::cos(a), s = std::sin(a);
+            CCPoint p[4];
+            int i = 0;
+            for (auto [u, v] : {std::pair{-.5f, -.5f}, {.5f, -.5f}, {.5f, .5f}, {-.5f, .5f}})
+                p[i++] = map(r.x + u * r.w * c - v * r.h * s, r.y + u * r.w * s + v * r.h * c);
+            auto col = ccc4FFromccc3B(rgb(styleColor(m_index, r.color)));
+            (r.layer < 0 ? sky : top)->drawPolygon(p, 4, col, 0.f, col);
+        }
+        if (m_index == 2) drawSun(top, {370.f, 245.f}, 10.f);
+    }
+
+    void apply() {
+        auto shapes = generate(m_items, m_index);
+        if (shapes.empty()) return;
+        if (shapes.size() > 8000) return status("Слишком большой участок, выдели меньше");
+
+        auto editor = m_ui->m_editorLayer;
+        int base = 700 + m_index * 3; // own colour channels for every style
+        for (int k = 0; k < 3; k++) {
+            if (auto action = editor->m_levelSettings->m_effectManager->getColorAction(base + k)) {
+                action->m_color = rgb(styleColor(m_index, k));
+                action->m_fromColor = rgb(styleColor(m_index, k));
+            }
+        }
+        std::string level;
+        for (auto const& r : shapes) {
+            level += fmt::format("1,{},2,{:.2f},3,{:.2f},6,{:.1f},128,{:.3f},129,{:.3f},21,{},24,{},121,1,57,{};",
+                PIXEL, r.x, r.y, r.rot, r.w / 30.f, r.h / 30.f, base + r.color, r.layer, GROUP);
+        }
+        // marker that turns on the sun while playing
+        if (m_index == 2)
+            level += fmt::format("1,{},2,{:.2f},3,{:.2f},128,0.01,129,0.01,121,1,57,{}.{};",
+                PIXEL, m_items[0].x, m_items[0].y, GROUP, SUN_GROUP);
+
+        auto created = editor->createObjectsFromString(level, true, true);
+        if (!created || !created->count()) return status("Объекты не создались");
+        status(fmt::format("Применено: {}", STYLES[m_index].name));
+    }
+
+    void clearDeco() {
+        auto editor = m_ui->m_editorLayer;
+        std::vector<GameObject*> found;
+        for (auto obj : CCArrayExt<GameObject*>(editor->m_objects))
+            if (inGroup(obj, GROUP)) found.push_back(obj);
+        m_ui->deselectAll();
+        for (auto obj : found) editor->removeObject(obj, true);
+        status(fmt::format("Убрано объектов: {}", found.size()));
+    }
+
+    void readSelection() {
+        auto selected = CCArray::create();
+        if (auto many = m_ui->getSelectedObjects()) selected->addObjectsFromArray(many);
+        if (!selected->count() && m_ui->m_selectedObject) selected->addObject(m_ui->m_selectedObject);
+        for (auto obj : CCArrayExt<GameObject*>(selected)) {
+            bool spike = obj->m_objectType == GameObjectType::Hazard;
+            if (inGroup(obj, GROUP) || (!spike && obj->m_objectType != GameObjectType::Solid)) continue;
+            // editor y is 90 units above level-string y
+            m_sources.push_back({obj->m_objectID, obj->getRotation(), obj->getScale()});
+            m_items.push_back({obj->getPositionX(), obj->getPositionY() - 90.f, obj->getRotation(), spike});
+        }
+    }
+
+    bool init(EditorUI* ui) {
+        if (!Popup::init(420.f, 300.f)) return false;
+        m_ui = ui;
+        auto frame = CCLayerColor::create({18, 22, 34, 255}, 370.f, 118.f);
+        frame->setPosition({25.f, 149.f});
+        m_mainLayer->addChild(frame);
+        m_preview = CCNode::create();
+        m_mainLayer->addChild(m_preview);
+        m_name = CCLabelTTF::create("", "Arial", 13.f);
+        m_name->setPosition({210.f, 282.f});
+        m_mainLayer->addChild(m_name);
+        m_grid = CCMenu::create();
+        m_grid->setPosition({0.f, 0.f});
+        m_grid->setContentSize(m_mainLayer->getContentSize());
+        m_mainLayer->addChild(m_grid);
+
+        button("<", {35.f, 20.f}, [this] { showPage(m_page - 1); }, 34.f);
+        button("Применить", {145.f, 20.f}, [this] { apply(); });
+        button("Убрать декор", {275.f, 20.f}, [this] { clearDeco(); });
+        button(">", {385.f, 20.f}, [this] { showPage(m_page + 1); }, 34.f);
+
+        readSelection();
+        showPage(0);
+        redraw();
+        return true;
+    }
+
 public:
- static DecorPopup* create(EditorUI* ui){auto p=new DecorPopup();if(p->init(ui)){p->autorelease();return p;}delete p;return nullptr;}
+    static DecorPopup* create(EditorUI* ui) {
+        auto ret = new DecorPopup();
+        if (ret->init(ui)) {
+            ret->autorelease();
+            return ret;
+        }
+        delete ret;
+        return nullptr;
+    }
 };
-class $modify(OfflineEditorUI, EditorUI) {
- bool init(LevelEditorLayer* editor) {
-  if(!EditorUI::init(editor)) return false;
-  auto menu=CCMenu::create();menu->setPosition({0,0});
-  auto item=CCMenuItemExt::createSpriteExtra(ButtonSprite::create("Decor"),[this](auto){if(auto p=DecorPopup::create(this))p->show();});
-  auto win=CCDirector::get()->getWinSize();item->setPosition({win.width-35,win.height/2+25});menu->addChild(item);menu->setID("ai-menu"_spr);this->addChild(menu,100);return true;
- }
+
+class $modify(DecorEditorUI, EditorUI) {
+    bool init(LevelEditorLayer* editor) {
+        if (!EditorUI::init(editor)) return false;
+        auto menu = CCMenu::create();
+        menu->setPosition({0.f, 0.f});
+        auto item = CCMenuItemExt::createSpriteExtra(ButtonSprite::create("Decor"), [this](auto) {
+            if (auto popup = DecorPopup::create(this)) popup->show();
+        });
+        auto win = CCDirector::get()->getWinSize();
+        item->setPosition({win.width - 35.f, win.height / 2.f + 25.f});
+        menu->addChild(item);
+        menu->setID("decor-menu"_spr);
+        this->addChild(menu, 100);
+        return true;
+    }
+};
+
+// The sun stays in the sky on screen, so it follows the player through the level.
+class $modify(SunPlayLayer, PlayLayer) {
+    void setupHasCompleted() {
+        PlayLayer::setupHasCompleted();
+        for (auto obj : CCArrayExt<GameObject*>(m_objects)) {
+            if (!inGroup(obj, SUN_GROUP)) continue;
+            auto sun = CCDrawNode::create();
+            auto win = CCDirector::get()->getWinSize();
+            drawSun(sun, {0.f, 0.f}, 22.f);
+            sun->setPosition({win.width * .8f, win.height - 60.f});
+            sun->runAction(CCRepeatForever::create(CCSequence::create(
+                CCMoveBy::create(1.f, {0.f, 6.f}), CCMoveBy::create(1.f, {0.f, -6.f}), nullptr)));
+            this->addChild(sun, 5);
+            break;
+        }
+    }
 };
