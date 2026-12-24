@@ -3,7 +3,7 @@
 #include <cmath>
 #include <vector>
 // Pure generator (no Geode): every decoration is a rotated, stretched square.
-struct Rect { float x, y, w, h, rot; int color; int layer; int order = 0; };
+struct Rect { float x, y, w, h, rot; int color; int layer; int order = 0; int part = 0; };
 // colors: 0 main, 1 accent, 2 detail, 3 block fill, 4 glow, 5 background
 // 6 soft glow, 7 strong glow (translucent, additive)
 enum Kind { Block, Spike, Saw, Orb, Pad, Portal, Slope };
@@ -16,8 +16,8 @@ inline Style const STYLES[] = {
  {"Чёрная дыра TON 618",0xffaa33,0xfff0c0,0x221133,Line,Star,Orbit,Star}, {"Кровавый",0x8a0f1e,0xe0243a,0x3a040a,Frame,Drop,Drop,Flame},
  {"Весёлый",0x55caff,0xffffff,0xffd23a,Smile,Smile,Cloud,Rays}, {"Безумное время",0xff2bd6,0x2bf0ff,0xfff02b,Bulbs,Star,Rays,Garland},
  {"Безумие 2",0x36cfff,0xffffff,0x6a3cff,Bolt,Bolt,Bolt,Cross}, {"Безумие 3",0xff4f4f,0x4fff7a,0x4f9bff,Ring,Ring,Wave,Orbit},
- {"Лимбо",0x819bb9,0xc7d6ea,0x2b3a55,Line,Line,Halo,Line}, {"Джунгли",0x2f9e48,0x8fe05a,0xfff27a,Leaf,Leaf,Leaf,Bulbs},
- {"Под водой",0x18b6dd,0xbff4ff,0xff7a9c,Flower,Bubble,Rays,Bubble}, {"Приливная волна",0x20d8c8,0xd8fff8,0x0a5f7a,Wave,Bubble,Wave,Drop},
+ {"Лимбо",0x5a4be0,0xff3045,0x101a5a,Line,Line,Halo,Line}, {"Джунгли",0x2f9e48,0x8fe05a,0xfff27a,Leaf,Leaf,Leaf,Bulbs},
+ {"Под водой",0x18b6dd,0xbff4ff,0xff7a9c,Flower,Bubble,Rays,Bubble}, {"Приливная волна",0x20d8c8,0xffe6a8,0x0a5f9a,Wave,Bubble,Wave,Drop},
  {"Неон",0xff42b8,0x42f5ff,0x7a2bff,Frame,Frame,Grid,Star}, {"Лава",0xff6a1f,0xffc22b,0x4a1205,Crack,Flame,Flame,Drop},
  {"Лёд",0x9beaff,0xffffff,0x4a8fd0,Icicle,Icicle,Flake,Crystal}, {"Киберпанк",0xc94cff,0x2bffd5,0xfff02b,Sign,Line,Sign,Glitch},
  {"Пустыня",0xe7b05d,0xfbe3a8,0xa86a2c,Sand,Sand,Sand,Orbit}, {"Гроза",0x829aff,0xfff58a,0x3a4266,Frame,Bolt,Cloud,Bolt},
@@ -114,12 +114,16 @@ inline unsigned mix(unsigned x, unsigned y, float t) {
     return r;
 }
 inline unsigned colorOf(int style, int k) {
+    // 10+: fixed banner palette: white, turquoise, sand, night, sky, sea
+    static constexpr unsigned banner[] = {0xffffff, 0x25d9d0, 0xffdd8a, 0x07102e, 0x6fd0ff, 0x0b6fb8};
+    if (k >= 10) return banner[k - 10];
     auto const& s = STYLES[style];
     if (k == 0 || k >= 6) return s.a;
     if (k == 1) return s.b;
     if (k == 2) return s.c;
     if (k == 3) return mix(s.a, 0x05050c, .72f);
     if (k == 4) return mix(s.a, 0x05050c, .45f);
+    if (style == 9) return 0x0d5c96; // sea
     if (style == 2) return 0x2a8fe0; // blue sky for the cheerful style
     return mix(s.c, 0x05050c, .82f);
 }
@@ -249,5 +253,116 @@ inline std::vector<Rect> generate(std::vector<Item> const& items, int index) {
             }
         }
     }
+    return out;
+}
+
+// Title cards inspired by popular levels (own designs, not copies of their art).
+struct Intro { char const* title; char const* author; int style; Shape motif; };
+inline Intro const INTROS[] = {
+    {"LIMBO", "MindCap", 6, Cross}, {"TIDAL WAVE", "OniLink", 9, Wave}, {"TON 618", "", 0, Orbit},
+    {"CRAZY II", "DavJT", 4, Bolt}, {"CRAZY III", "DavJT", 5, Ring}, {"BLOODBATH", "Riot", 1, Drop},
+    {"SLAUGHTERHOUSE", "icedcave", 18, Horns}, {"ACHERON", "ryamu", 28, Eye},
+};
+inline constexpr int INTRO_COUNT = 8;
+
+// 5x7 pixel letters, one row per number
+inline int const* glyph(char c) {
+    static constexpr char const* keys = "ABCDEGHILMNORSTUVWYZ168";
+    static constexpr int rows[][7] = {
+        {14,17,17,31,17,17,17},{30,17,17,30,17,17,30},{14,17,16,16,16,17,14},{30,17,17,17,17,17,30},{31,16,16,30,16,16,31},
+        {14,17,16,23,17,17,15},{17,17,17,31,17,17,17},{14,4,4,4,4,4,14},{16,16,16,16,16,16,31},{17,27,21,21,17,17,17},
+        {17,25,21,19,17,17,17},{14,17,17,17,17,17,14},{30,17,17,30,20,18,17},{15,16,16,14,1,1,30},{31,4,4,4,4,4,4},
+        {17,17,17,17,17,17,14},{17,17,17,17,17,10,4},{17,17,17,21,21,21,10},{17,17,10,4,4,4,4},{31,1,2,4,8,16,31},
+        {4,12,4,4,4,4,14},{14,16,16,30,17,17,14},{14,17,17,14,17,17,14},
+    };
+    for (int i = 0; keys[i]; i++) if (keys[i] == c) return rows[i];
+    return nullptr;
+}
+
+inline std::vector<Rect> introCard(int index, float x, float y) {
+    std::vector<Rect> out;
+    if (index < 0 || index >= INTRO_COUNT) return out;
+    auto const& in = INTROS[index];
+    int len = 0; while (in.title[len]) len++;
+    float cell = std::min(9.f, 400.f / (len * 6)), width = len * 6 * cell - cell;
+    auto put = [&](float px, float py, float w, float h, int c, int layer, int order, float rot = 0) {
+        out.push_back({x + px, y + py, w, h, rot, c, layer, order});
+    };
+    put(0, 0, 480, 240, 5, -3, -40);
+    for (int k = 0; k < 16; k++) put(0, 0, 440, 3, 6, -3, -30, k * 11.25f); // burst
+    for (float side : {-1.f, 1.f}) {
+        put(0, side * 52, width + 50, 4, 0, 5, 1); put(0, side * 52, width + 50, 14, 6, -1, 0);
+        put(0, side * 60, width - 30, 2, 1, 5, 1);
+    }
+    put(0, 0, width + 30, 80, 3, -1, 2);
+    for (int n = 0; n < len; n++) {
+        auto g = glyph(in.title[n]);
+        if (!g) continue;
+        for (int row = 0; row < 7; row++) for (int col = 0; col < 5; col++) {
+            if (!(g[row] & (16 >> col))) continue;
+            float px = -width / 2 + (n * 6 + col + .5f) * cell, py = (3 - row) * cell;
+            put(px, py, cell * 2, cell * 2, 6, -1, 3);
+            put(px + 2, py - 2, cell, cell, 4, 5, 2);
+            put(px, py, cell, cell, row < 3 ? 1 : 0, 5, 3);
+        }
+    }
+    for (int k = 0; k < 8; k++) { // eight ornaments around the title
+        float a = (k + .5f) * .7854f;
+        Painter p{out, x + 205 * std::cos(a), y + 95 * std::sin(a), 0, 17, 5};
+        p.order = -1; p.shape(in.motif);
+        p.layer = -1; p.order = -2; p.dot(0, 0, 1.1f, 6);
+    }
+    return out;
+}
+
+// Two halves that slide in from opposite sides (part 1: top, part 2: bottom).
+inline std::vector<Rect> tidalBanner(float x, float y) {
+    std::vector<Rect> out;
+    int part = 1;
+    auto put = [&](float px, float py, float w, float h, int c, int order, float rot = 0) {
+        out.push_back({x + px, y + py, w, h, rot, c, 9, order, part});
+    };
+    auto disc = [&](float px, float py, float r, int c, int order) {
+        for (int k = 0; k < 4; k++) put(px, py, r * 1.7f, r * 1.7f, c, order, k * 22.5f);
+    };
+    auto word = [&](char const* t, float py, int color, int shadow) {
+        float cell = 9, width = 0;
+        for (auto c = t; *c; c++) width += 6 * cell;
+        for (int n = 0; t[n]; n++) {
+            auto g = glyph(t[n]);
+            for (int row = 0; g && row < 7; row++) for (int col = 0; col < 5; col++) {
+                if (!(g[row] & (16 >> col))) continue;
+                float px = -(width - cell) / 2 + (n * 6 + col + .5f) * cell, qy = py + (3 - row) * 8.f;
+                put(px + 4, qy - 4, 9, 8, shadow, 20);
+                put(px, qy, 9, 8, color, 21);
+            }
+        }
+    };
+    auto waves = [&](float py, int c, int order) {
+        for (int n = 0; n < 16; n++) {
+            put(-225 + n * 30.f, py, 20, 7, c, order, -22);
+            put(-210 + n * 30.f, py, 20, 7, c, order, 22);
+        }
+    };
+    // top: night sea with moon and stars
+    put(0, 50, 480, 100, 13, 1);
+    disc(-190, 72, 17, 10, 2); disc(-182, 77, 15, 13, 3);
+    for (int n = 0; n < 18; n++) put(-230 + (n * 83) % 465, 12 + (n * 47) % 82, 4, 4, n % 3 ? 10 : 11, 4, 45);
+    word("TIDAL", 52, 10, 11);
+    for (float side : {-1.f, 1.f}) for (int k = 0; k < 3; k++) {
+        float px = side * (158 + k * 24.f);
+        put(px, 60, 22, 6, 11, 10, 35 * side); put(px, 44, 22, 6, 11, 10, -35 * side);
+    }
+    waves(4, 11, 12);
+    // bottom: sunset beach
+    part = 2;
+    put(0, -50, 480, 100, 14, 1);
+    disc(170, -22, 24, 12, 2);
+    put(0, -62, 480, 44, 15, 5);
+    waves(-40, 10, 7); waves(-72, 11, 8);
+    put(0, -90, 480, 20, 12, 9);
+    put(-200, -55, 8, 68, 13, 10, 8);
+    for (int k = 0; k < 5; k++) put(-206 + (k - 2) * 13.f, -20 - std::abs(k - 2) * 5.f, 26, 7, 13, 11, (k - 2) * 24.f);
+    word("WAVE", -48, 11, 13);
     return out;
 }

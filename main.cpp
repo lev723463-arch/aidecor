@@ -53,6 +53,17 @@ class DecorPopup : public geode::Popup {
     CCMenu* m_grid = nullptr;
     CCLabelTTF* m_name = nullptr;
     int m_page = 0;
+    bool m_introTab = false;
+    int m_intro = -1; // selected title card, -1 = decoration style
+    CCPoint m_center;
+
+    std::vector<Rect> build(std::vector<Item> const& items) {
+        if (m_intro < 0) return generate(items, m_index);
+        float x = m_center.x, y = m_center.y;
+        if (!items.empty()) { x = items[0].x + 150; y = items[0].y + 200; }
+        if (m_intro == 1) return tidalBanner(x, y - 100);
+        return introCard(m_intro, x, y);
+    }
 
     void button(char const* text, CCPoint pos, std::function<void()> fn, float w = 110.f, CCMenu* menu = nullptr) {
         auto bg = CCScale9Sprite::create("GJ_button_01.png");
@@ -69,13 +80,18 @@ class DecorPopup : public geode::Popup {
 
     // bottom grid: 12 styles per page
     void showPage(int page) {
-        constexpr int pages = (STYLE_COUNT + 11) / 12;
+        int count = m_introTab ? INTRO_COUNT : STYLE_COUNT;
+        int pages = (count + 11) / 12;
         m_page = (page + pages) % pages;
         m_grid->removeAllChildren();
-        for (int i = 0; i < 12 && m_page * 12 + i < STYLE_COUNT; i++) {
-            int style = m_page * 12 + i;
-            button(STYLES[style].name, {80.f + (i % 3) * 130.f, 122.f - (i / 3) * 25.f},
-                [this, style] { m_index = style; redraw(); }, 126.f, m_grid);
+        for (int i = 0; i < 12 && m_page * 12 + i < count; i++) {
+            int n = m_page * 12 + i;
+            button(m_introTab ? INTROS[n].title : STYLES[n].name, {80.f + (i % 3) * 130.f, 122.f - (i / 3) * 25.f},
+                [this, n] {
+                    m_intro = m_introTab ? n : -1;
+                    m_index = m_introTab ? INTROS[n].style : n;
+                    redraw();
+                }, 126.f, m_grid);
         }
         handleTouchPriority(this);
     }
@@ -85,15 +101,22 @@ class DecorPopup : public geode::Popup {
         m_preview->removeAllChildren();
         // the preview shows only the start of a long selection, so the menu stays fast
         auto part = std::vector<Item>(m_items.begin(), m_items.begin() + std::min<size_t>(m_items.size(), 60));
-        auto shapes = generate(part, m_index);
+        auto shapes = build(part);
         if (shapes.empty()) return status("Сначала выдели объекты");
-        status(fmt::format("{} / {}: {}", m_index + 1, STYLE_COUNT, STYLES[m_index].name));
+        if (m_intro < 0) status(fmt::format("{} / {}: {}", m_index + 1, STYLE_COUNT, STYLES[m_index].name));
+        else status(fmt::format("Заставка {} {}", INTROS[m_intro].title, INTROS[m_intro].author));
 
         // zoom on the selected objects; the background is clipped to the frame
         float x1 = 1e9f, y1 = 1e9f, x2 = -1e9f, y2 = -1e9f;
         for (auto const& i : part) {
             x1 = std::min(x1, i.x - 45); x2 = std::max(x2, i.x + 45);
             y1 = std::min(y1, i.y - 30); y2 = std::max(y2, i.y + 130);
+        }
+        if (m_intro >= 0) {
+            float cx = m_center.x, cy = m_center.y;
+            if (!part.empty()) { cx = part[0].x + 150; cy = part[0].y + 200; }
+            if (m_intro == 1) cy -= 100;
+            x1 = cx - 250; x2 = cx + 250; y1 = cy - 125; y2 = cy + 125;
         }
         float k = std::min({360.f / (x2 - x1), 112.f / (y2 - y1), 1.6f});
         auto map = [&](float x, float y) {
@@ -105,7 +128,7 @@ class DecorPopup : public geode::Popup {
         auto sky = CCDrawNode::create();
         auto top = CCDrawNode::create();
         m_preview->addChild(sky, 0);
-        for (size_t i = 0; i < part.size(); i++) {
+        for (size_t i = 0; m_intro < 0 && i < part.size(); i++) {
             auto obj = GameObject::createWithKey(m_sources[i].id);
             if (!obj) continue;
             obj->setPosition(map(m_items[i].x, m_items[i].y));
@@ -125,15 +148,15 @@ class DecorPopup : public geode::Popup {
                 i++;
             }
             auto col = ccc4FFromccc3B(rgb(colorOf(m_index, r.color)));
-            if (r.color >= 6) col.a = r.color == 6 ? .18f : .45f;
+            if (r.color == 6 || r.color == 7) col.a = r.color == 6 ? .18f : .45f;
             (r.layer < 0 ? sky : top)->drawPolygon(p, 4, col, 0.f, col);
         }
-        if (m_index == 2) drawSun(top, {370.f, 245.f}, 10.f);
+        if (m_intro < 0 && m_index == 2) drawSun(top, {370.f, 245.f}, 10.f);
     }
 
     void apply() {
-        auto shapes = generate(m_items, m_index);
-        if (shapes.empty()) return;
+        auto shapes = build(m_items);
+        if (shapes.empty()) return status("Сначала выдели объекты");
 
         auto editor = m_ui->m_editorLayer;
         int base = 200 + m_index * 8; // own colour channels for every style
@@ -145,6 +168,7 @@ class DecorPopup : public geode::Popup {
             }
         };
         for (int k = 0; k < 8; k++) setColor(base + k, colorOf(m_index, k));
+        for (int k = 10; k < 16; k++) setColor(590 + k, colorOf(m_index, k));
         for (int k : {6, 7}) { // real translucent glow
             if (auto action = effects->getColorAction(base + k)) {
                 float a = k == 6 ? .18f : .45f;
@@ -158,11 +182,41 @@ class DecorPopup : public geode::Popup {
         setColor(1001, colorOf(m_index, 4)); // ground
 
         std::string level;
-        float x1 = m_items[0].x, x2 = x1;
-        for (auto const& i : m_items) { x1 = std::min(x1, i.x); x2 = std::max(x2, i.x); }
+        float x1 = 0, x2 = -1;
+        if (m_intro < 0) x1 = x2 = m_items[0].x;
+        if (m_intro < 0) for (auto const& i : m_items) { x1 = std::min(x1, i.x); x2 = std::max(x2, i.x); }
+        bool banner = m_intro == 1;
+        float trigger = 0;
+        int group = 9100;
+        if (banner) {
+            trigger = std::max(30.f, m_items.empty() ? m_center.x : m_items[0].x);
+            for (auto obj : CCArrayExt<GameObject*>(editor->m_objects))
+                while (inGroup(obj, group) || inGroup(obj, group + 1)) group += 2;
+            shapes = tidalBanner(trigger + 105, 110); // the player is left of the screen centre
+        }
         for (auto const& r : shapes) {
+            float px = r.x + (r.part == 1 ? -700 : r.part == 2 ? 700 : 0);
+            std::string groups = std::to_string(GROUP);
+            if (r.part) groups += "." + std::to_string(group + r.part - 1);
             level += fmt::format("1,{},2,{:.2f},3,{:.2f},6,{:.1f},128,{:.3f},129,{:.3f},21,{},24,{},25,{},121,1,57,{};",
-                PIXEL, r.x, r.y, r.rot, r.w / 30.f, r.h / 30.f, base + r.color, r.layer, r.order, GROUP);
+                PIXEL, px, r.y, r.rot, r.w / 30.f, r.h / 30.f,
+                r.color >= 10 ? 590 + r.color : base + r.color, r.layer, r.order, groups);
+        }
+        for (int part = 0; banner && part < 2; part++) {
+            int g = group + part, dir = part ? -700 : 700, row = 450 + part * 60;
+            auto alpha = [&](float x, int y, int opacity) {
+                level += fmt::format("1,1007,2,{:.0f},3,{},10,0,35,{},51,{},57,{};", x, y, opacity, g, GROUP);
+            };
+            auto move = [&](float x, int y, int dx) {
+                level += fmt::format("1,901,2,{:.0f},3,{},28,{},29,0,10,0.6,30,3,85,2,51,{},57,{};", x, y, dx, g, GROUP);
+            };
+            alpha(0, row, 0);        // hidden from the start
+            alpha(trigger, row, 1);  // show
+            move(trigger, row + 30, dir); // slide in
+            // follow the player while the banner is on screen
+            level += fmt::format("1,901,2,{:.0f},3,{},28,0,29,0,10,3.4,51,{},58,1,57,{};", trigger + 2, row + 90, g, GROUP);
+            move(trigger + 800, row, -dir); // slide out
+            alpha(trigger + 1010, row + 30, 0);
         }
         // colour triggers: the colours shift while the player moves forward
         int step = 0;
@@ -177,7 +231,7 @@ class DecorPopup : public geode::Popup {
             }
         }
         // marker that turns on the sun while playing
-        if (m_index == 2)
+        if (m_intro < 0 && m_index == 2)
             level += fmt::format("1,{},2,{:.2f},3,{:.2f},128,0.01,129,0.01,121,1,57,{}.{};",
                 PIXEL, m_items[0].x, m_items[0].y, GROUP, SUN_GROUP);
 
@@ -227,11 +281,16 @@ class DecorPopup : public geode::Popup {
         m_grid->setContentSize(m_mainLayer->getContentSize());
         m_mainLayer->addChild(m_grid);
 
-        button("<", {35.f, 20.f}, [this] { showPage(m_page - 1); }, 34.f);
-        button("Применить", {145.f, 20.f}, [this] { apply(); });
-        button("Убрать декор", {275.f, 20.f}, [this] { clearDeco(); });
-        button(">", {385.f, 20.f}, [this] { showPage(m_page + 1); }, 34.f);
+        button("<", {34.f, 20.f}, [this] { showPage(m_page - 1); }, 30.f);
+        button("Применить", {104.f, 20.f}, [this] { apply(); }, 96.f);
+        button("Стили / Заставки", {210.f, 20.f}, [this] { m_introTab = !m_introTab; showPage(0); }, 104.f);
+        button("Убрать декор", {316.f, 20.f}, [this] { clearDeco(); }, 96.f);
+        button(">", {386.f, 20.f}, [this] { showPage(m_page + 1); }, 30.f);
 
+        // centre of the editor view in level coordinates, for title cards without a selection
+        auto win = CCDirector::get()->getWinSize();
+        auto view = m_ui->m_editorLayer->m_objectLayer->convertToNodeSpace(ccp(win.width / 2, win.height / 2));
+        m_center = ccp(view.x, std::max(120.f, view.y - 90.f));
         readSelection();
         std::vector<size_t> order(m_items.size());
         for (size_t i = 0; i < order.size(); i++) order[i] = i;
