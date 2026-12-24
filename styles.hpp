@@ -135,13 +135,25 @@ inline std::vector<Rect> generate(std::vector<Item> const& items, int index) {
     }
     // background: dark backdrop, light streaks, scenery
     float left = x1 - 150, right = x2 + 150, low = std::max(0.f, y1 - 90), high = y2 + 180;
-    out.push_back({(left + right) / 2, (low + high) / 2, right - left, high - low, 0, 5, -3, -30});
-    for (int n = 0; n < 60 && left + 25 + n * 55 < right; n++) {
-        float h = (high - low) * (.35f + .1f * ((n * 7 + index) % 6));
-        out.push_back({left + 25 + n * 55.f, high - h / 2, 8.f + (n * 5) % 14, h, 0, 3, -3, -20});
-    }
-    for (int n = 0; n < 40 && x1 + n * 150 <= x2 + 100; n++) {
-        Painter p{out, x1 + n * 150.f, y2 + (n % 2 ? 130.f : 100.f), 0, 30, -3, -5};
+    int columns = int((right - left) / 150) + 1;
+    for (int n = 0; n < columns; n++) {
+        float x = left + n * 150 + 75, tall = high - low;
+        out.push_back({x, (low + high) / 2, 151, tall, 0, 5, -3, -40});
+        // far hills and light beams
+        for (int k = 0; k < 3; k++) {
+            float h = 40.f + ((n * 37 + k * 23 + index * 11) % 70);
+            out.push_back({x - 50 + k * 50.f, low + h / 2, 46, h, 0, 3, -3, -30});
+            out.push_back({x - 50 + k * 50.f, low + h, 30, 30, 45, 3, -3, -29});
+        }
+        float beam = tall * (.3f + .1f * ((n * 7 + index) % 5));
+        out.push_back({x - 30, high - beam / 2, 10, beam, 0, 3, -3, -20});
+        out.push_back({x + 45, high - beam / 3, 4, beam * .66f, 0, 4, -3, -19});
+        // twinkles
+        for (int k = 0; k < 4; k++) {
+            float px = x - 70 + ((n * 53 + k * 41) % 140), py = low + 60 + ((n * 29 + k * 67 + index) % int(tall - 70));
+            out.push_back({px, py, 4.f + k % 2 * 3, 4.f + k % 2 * 3, 45, k % 2 ? 1 : 2, -3, -10});
+        }
+        Painter p{out, x, y2 + (n % 2 ? 130.f : 100.f), 0, 30, -3, -5};
         p.shape(n % 2 ? st.extra : st.sky);
     }
     auto hasBlock = [&](float x, float y) {
@@ -153,7 +165,9 @@ inline std::vector<Rect> generate(std::vector<Item> const& items, int index) {
         if (i.kind == Block) {
             Painter p{out, i.x, i.y, i.rot, 15, 5};
             p.rect(0, 0, 2, 2, 3);
-            p.order = 1; p.rect(0, -.55f, 1.7f, .6f, 4);
+            p.order = 1; p.rect(0, -.5f, 1.8f, .8f, 4); p.rect(0, .5f, 1.5f, .12f, 4);
+            p.path({-.62f,-.62f,.62f,-.62f,.62f,.62f,-.62f,.62f,-.62f,-.62f}, 4, .07f);
+            for (float cx : {-.72f, .72f}) for (float cy : {-.72f, .72f}) p.rect(cx, cy, .14f, .14f, 1, 45);
             p.order = 2; p.s = 9; p.shape(st.block); p.s = 15;
             // bright rim and glow only on open sides
             for (auto [dx, dy] : {std::pair{0, 1}, {0, -1}, {1, 0}, {-1, 0}}) {
@@ -162,12 +176,24 @@ inline std::vector<Rect> generate(std::vector<Item> const& items, int index) {
                 edge.rect(dx * .9f, dy * .9f, dx ? .2f : 2, dy ? .2f : 2, 0);
                 edge.order = 4; edge.rect(dx * .72f, dy * .72f, dx ? .07f : 1.8f, dy ? .07f : 1.8f, 1);
                 Painter glow{out, i.x, i.y, 0, 15, -1};
+                int seed = int(std::abs(i.x) / 30);
+                if (dy == 1) for (int k = 0; k < 3; k++) {
+                    float h = .2f + ((seed + k * 2) % 4) * .12f;
+                    glow.rect(-.6f + k * .6f, 1 + h / 2, .09f, h, 0);
+                    glow.rect(-.6f + k * .6f, 1.1f + h, .16f, .16f, k == seed % 3 ? 2 : 1, 45);
+                }
+                if (dy == -1 && seed % 2 == 0) {
+                    glow.rect(.2f, -1.4f, .07f, .8f, 4);
+                    glow.rect(.2f, -1.9f, .28f, .28f, 2, 45);
+                }
+                glow.order = -1; glow.rect(dx * 1.45f, dy * 1.45f, dx ? .12f : 2, dy ? .12f : 2, 4); glow.order = 0;
                 glow.rect(dx * 1.2f, dy * 1.2f, dx ? .4f : 2, dy ? .4f : 2, 4);
             }
         } else if (i.kind == Spike) {
             Painter p{out, i.x, i.y, i.rot, 15, 5};
             for (int row = 0; row < 7; row++) p.rect(0, -.86f + row * .27f, 1.8f - row * .26f, .28f, row < 3 ? 4 : 3);
-            p.order = 2;
+            p.order = 1; p.rect(0, -.15f, .12f, 1.3f, 4);
+            p.order = 2; p.dot(0, 1.2f, .09f, 1);
             p.path({-.95f,-.95f,0,.95f,.95f,-.95f}, 0, .18f);
             p.line(-.95f, -.95f, .95f, -.95f, 1, .14f);
             p.s = 5; p.cy -= 4; p.shape(st.spike);

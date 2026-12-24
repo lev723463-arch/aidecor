@@ -82,13 +82,15 @@ class DecorPopup : public geode::Popup {
     // top frame: selected objects plus the chosen decoration
     void redraw() {
         m_preview->removeAllChildren();
-        auto shapes = generate(m_items, m_index);
+        // the preview shows only the start of a long selection, so the menu stays fast
+        auto part = std::vector<Item>(m_items.begin(), m_items.begin() + std::min<size_t>(m_items.size(), 60));
+        auto shapes = generate(part, m_index);
         if (shapes.empty()) return status("Сначала выдели объекты");
         status(fmt::format("{} / {}: {}", m_index + 1, STYLE_COUNT, STYLES[m_index].name));
 
         // zoom on the selected objects; the background is clipped to the frame
         float x1 = 1e9f, y1 = 1e9f, x2 = -1e9f, y2 = -1e9f;
-        for (auto const& i : m_items) {
+        for (auto const& i : part) {
             x1 = std::min(x1, i.x - 45); x2 = std::max(x2, i.x + 45);
             y1 = std::min(y1, i.y - 30); y2 = std::max(y2, i.y + 130);
         }
@@ -102,7 +104,7 @@ class DecorPopup : public geode::Popup {
         auto sky = CCDrawNode::create();
         auto top = CCDrawNode::create();
         m_preview->addChild(sky, 0);
-        for (size_t i = 0; i < m_items.size() && i < 300; i++) {
+        for (size_t i = 0; i < part.size(); i++) {
             auto obj = GameObject::createWithKey(m_sources[i].id);
             if (!obj) continue;
             obj->setPosition(map(m_items[i].x, m_items[i].y));
@@ -130,7 +132,6 @@ class DecorPopup : public geode::Popup {
     void apply() {
         auto shapes = generate(m_items, m_index);
         if (shapes.empty()) return;
-        if (shapes.size() > 8000) return status("Слишком большой участок, выдели меньше");
 
         auto editor = m_ui->m_editorLayer;
         int base = 200 + m_index * 6; // own colour channels for every style
@@ -154,7 +155,7 @@ class DecorPopup : public geode::Popup {
         }
         // colour triggers: the colours shift while the player moves forward
         int step = 0;
-        for (float x = x1 + 120; x <= x2 && step < 100; x += 150, step++) {
+        for (float x = x1 + 120; x <= x2 && step < 2000; x += 150, step++) {
             for (int k : {0, 1, 4}) {
                 unsigned c = k == 4 ? mix(colorOf(m_index, (step + 1) % 3), 0x05050c, .45f)
                                     : colorOf(m_index, (step + 1 + k) % 3);
@@ -217,6 +218,11 @@ class DecorPopup : public geode::Popup {
         button(">", {385.f, 20.f}, [this] { showPage(m_page + 1); }, 34.f);
 
         readSelection();
+        std::vector<size_t> order(m_items.size());
+        for (size_t i = 0; i < order.size(); i++) order[i] = i;
+        std::sort(order.begin(), order.end(), [&](size_t a, size_t b) { return m_items[a].x < m_items[b].x; });
+        auto items = m_items; auto sources = m_sources;
+        for (size_t i = 0; i < order.size(); i++) { m_items[i] = items[order[i]]; m_sources[i] = sources[order[i]]; }
         showPage(0);
         redraw();
         return true;
