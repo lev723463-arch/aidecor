@@ -3,8 +3,10 @@
 #include <cmath>
 #include <vector>
 // Pure generator (no Geode): every decoration is a rotated, stretched square.
-struct Rect { float x, y, w, h, rot; int color; int layer; }; // layer: -3 sky, 5 over blocks
-struct Item { float x, y, rot; bool spike; };
+struct Rect { float x, y, w, h, rot; int color; int layer; int order = 0; };
+// colors: 0 main, 1 accent, 2 detail, 3 block fill, 4 glow, 5 background
+enum Kind { Block, Spike, Saw, Orb, Pad, Portal };
+struct Item { float x, y, rot; int kind; };
 enum Shape { Frame, Drop, Smile, Bulbs, Bolt, Ring, Line, Leaf, Bubble, Wave, Crack, Icicle, Sign, Sand,
     Star, Crystal, Horns, Halo, Gear, Flame, Plank, Brick, Candy, Cube, Grid, Glitch, Moss, Flake, Flower,
     Glyph, Flask, Cross, Hex, Eye, Garland, Planet, Cloud, Rays, Orbit, Anchor };
@@ -41,10 +43,10 @@ static_assert(sizeof(STYLES) / sizeof(STYLES[0]) == STYLE_COUNT);
 
 // Draws shapes inside a box of half-size s around (cx, cy), rotated with the object.
 struct Painter {
-    std::vector<Rect>& out; float cx, cy, turn, s; int layer;
+    std::vector<Rect>& out; float cx, cy, turn, s; int layer; int order = 0;
     void rect(float x, float y, float w, float h, int c, float rot = 0) {
         float t = -turn * 0.0174533f, X = x * s, Y = y * s;
-        out.push_back({cx + X * std::cos(t) - Y * std::sin(t), cy + X * std::sin(t) + Y * std::cos(t), w * s, h * s, turn + rot, c, layer});
+        out.push_back({cx + X * std::cos(t) - Y * std::sin(t), cy + X * std::sin(t) + Y * std::cos(t), w * s, h * s, turn + rot, c, layer, order});
     }
     void line(float x1, float y1, float x2, float y2, int c, float w = .12f) {
         rect((x1 + x2) / 2, (y1 + y2) / 2, std::hypot(x2 - x1, y2 - y1), w, c, -std::atan2(y2 - y1, x2 - x1) * 57.29578f);
@@ -105,21 +107,84 @@ struct Painter {
     }
 };
 
-// Every block and spike gets an ornament; the sky above the selection gets scenery.
+inline unsigned mix(unsigned x, unsigned y, float t) {
+    unsigned r = 0;
+    for (int sh : {16, 8, 0}) r |= unsigned(((x >> sh) & 255) * (1 - t) + ((y >> sh) & 255) * t) << sh;
+    return r;
+}
+inline unsigned colorOf(int style, int k) {
+    auto const& s = STYLES[style];
+    if (k == 0) return s.a;
+    if (k == 1) return s.b;
+    if (k == 2) return s.c;
+    if (k == 3) return mix(s.a, 0x05050c, .72f);
+    if (k == 4) return mix(s.a, 0x05050c, .45f);
+    if (style == 2) return 0x2a8fe0; // blue sky for the cheerful style
+    return mix(s.c, 0x05050c, .82f);
+}
+
+// Filled blocks with glowing edges, filled spikes, rings around saws/orbs/portals and a background.
 inline std::vector<Rect> generate(std::vector<Item> const& items, int index) {
     std::vector<Rect> out;
     if (items.empty() || index < 0 || index >= STYLE_COUNT) return out;
     auto const& st = STYLES[index];
-    float x1 = items[0].x, x2 = x1, top = items[0].y;
-    for (auto const& i : items) { x1 = std::min(x1, i.x); x2 = std::max(x2, i.x); top = std::max(top, i.y); }
-    int sky = 0;
-    for (float x = x1; x <= x2 + 1 && sky < 40; x += 135, sky++) {
-        Painter p{out, x, top + (sky % 2 ? 120.f : 90.f), 0, 30, -3};
-        p.shape(sky % 2 ? st.extra : st.sky);
-    }
+    float x1 = items[0].x, x2 = x1, y1 = items[0].y, y2 = y1;
     for (auto const& i : items) {
-        Painter p{out, i.x, i.y, i.rot, i.spike ? 11.f : 15.f, 5};
-        p.shape(i.spike ? st.spike : st.block);
+        x1 = std::min(x1, i.x); x2 = std::max(x2, i.x);
+        y1 = std::min(y1, i.y); y2 = std::max(y2, i.y);
+    }
+    // background: dark backdrop, light streaks, scenery
+    float left = x1 - 150, right = x2 + 150, low = std::max(0.f, y1 - 90), high = y2 + 180;
+    out.push_back({(left + right) / 2, (low + high) / 2, right - left, high - low, 0, 5, -3, -30});
+    for (int n = 0; n < 60 && left + 25 + n * 55 < right; n++) {
+        float h = (high - low) * (.35f + .1f * ((n * 7 + index) % 6));
+        out.push_back({left + 25 + n * 55.f, high - h / 2, 8.f + (n * 5) % 14, h, 0, 3, -3, -20});
+    }
+    for (int n = 0; n < 40 && x1 + n * 150 <= x2 + 100; n++) {
+        Painter p{out, x1 + n * 150.f, y2 + (n % 2 ? 130.f : 100.f), 0, 30, -3, -5};
+        p.shape(n % 2 ? st.extra : st.sky);
+    }
+    auto near = [&](float x, float y) {
+        return std::any_of(items.begin(), items.end(), [&](Item const& i) {
+            return i.kind == Block && std::abs(i.x - x) < 8 && std::abs(i.y - y) < 8;
+        });
+    };
+    for (auto const& i : items) {
+        if (i.kind == Block) {
+            Painter p{out, i.x, i.y, i.rot, 15, 5};
+            p.rect(0, 0, 2, 2, 3);
+            p.order = 1; p.rect(0, -.55f, 1.7f, .6f, 4);
+            p.order = 2; p.s = 9; p.shape(st.block); p.s = 15;
+            // bright rim and glow only on open sides
+            for (auto [dx, dy] : {std::pair{0, 1}, {0, -1}, {1, 0}, {-1, 0}}) {
+                if (near(i.x + dx * 30.f, i.y + dy * 30.f)) continue;
+                Painter edge{out, i.x, i.y, 0, 15, 5, 3};
+                edge.rect(dx * .9f, dy * .9f, dx ? .2f : 2, dy ? .2f : 2, 0);
+                edge.order = 4; edge.rect(dx * .72f, dy * .72f, dx ? .07f : 1.8f, dy ? .07f : 1.8f, 1);
+                Painter glow{out, i.x, i.y, 0, 15, -1};
+                glow.rect(dx * 1.2f, dy * 1.2f, dx ? .4f : 2, dy ? .4f : 2, 4);
+            }
+        } else if (i.kind == Spike) {
+            Painter p{out, i.x, i.y, i.rot, 15, 5};
+            for (int row = 0; row < 7; row++) p.rect(0, -.86f + row * .27f, 1.8f - row * .26f, .28f, row < 3 ? 4 : 3);
+            p.order = 2;
+            p.path({-.95f,-.95f,0,.95f,.95f,-.95f}, 0, .18f);
+            p.line(-.95f, -.95f, .95f, -.95f, 1, .14f);
+            p.s = 5; p.cy -= 4; p.shape(st.spike);
+        } else {
+            float r = i.kind == Saw ? 34 : i.kind == Portal ? 46 : 22;
+            Painter p{out, i.x, i.y, 0, r, -1};
+            p.arc(0, 0, 1, i.kind == Pad ? .35f : 1, 4, 0, 360, 14);
+            p.order = 1; p.arc(0, 0, .82f, i.kind == Pad ? .28f : .82f, 0, 0, 360, 12);
+            for (int k = 0; k < 8; k++) {
+                float a = k * .7854f;
+                p.dot(1.25f * std::cos(a), 1.25f * std::sin(a), k % 2 ? .07f : .11f, k % 2 ? 2 : 1);
+            }
+            if (i.kind == Saw) {
+                for (int k = 0; k < 6; k++) p.rect(0, 0, 2.3f, .16f, 4, k * 30.f);
+                p.order = 2; p.layer = 5; p.s = r * .5f; p.shape(st.spike);
+            }
+        }
     }
     return out;
 }

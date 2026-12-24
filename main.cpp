@@ -11,14 +11,23 @@ static constexpr int GROUP = 9999; // marks our decorations
 static constexpr int SUN_GROUP = 9998;
 
 static ccColor3B rgb(unsigned c) { return {GLubyte(c >> 16), GLubyte(c >> 8), GLubyte(c)}; }
-static unsigned styleColor(int style, int k) {
-    return k == 0 ? STYLES[style].a : k == 1 ? STYLES[style].b : STYLES[style].c;
-}
 static bool inGroup(GameObject* obj, int group) {
     if (!obj->m_groups) return false;
     for (int i = 0; i < obj->m_groupCount; i++)
         if (obj->m_groups->at(i) == group) return true;
     return false;
+}
+static int kindOf(GameObject* obj) {
+    auto in = [id = obj->m_objectID](std::initializer_list<int> list) {
+        return std::find(list.begin(), list.end(), id) != list.end();
+    };
+    if (in({88,89,98,397,398,399,1705,1706,1707,1708,1709,1710,1734,1735,1736})) return Saw;
+    if (in({36,84,141,1022,1330,1333,1594,1704,1751,3004,3027})) return Orb;
+    if (in({35,67,140,1332,3005})) return Pad;
+    if (in({10,11,12,13,45,46,47,99,101,111,200,201,202,203,286,287,660,745,747,749,1331,1334,1933})) return Portal;
+    if (obj->m_objectType == GameObjectType::Hazard) return Spike;
+    if (obj->m_objectType == GameObjectType::Solid) return Block;
+    return -1;
 }
 static void drawSun(CCDrawNode* node, CCPoint c, float r) {
     ccColor4F ray{1.f, .9f, .3f, .7f}, body{1.f, .82f, .15f, 1.f}, face{.35f, .2f, 0.f, 1.f};
@@ -74,18 +83,22 @@ class DecorPopup : public geode::Popup {
     void redraw() {
         m_preview->removeAllChildren();
         auto shapes = generate(m_items, m_index);
-        if (shapes.empty()) return status("Сначала выдели блоки или шипы");
+        if (shapes.empty()) return status("Сначала выдели объекты");
         status(fmt::format("{} / {}: {}", m_index + 1, STYLE_COUNT, STYLES[m_index].name));
 
+        // zoom on the selected objects; the background is clipped to the frame
         float x1 = 1e9f, y1 = 1e9f, x2 = -1e9f, y2 = -1e9f;
-        for (auto const& r : shapes) {
-            x1 = std::min(x1, r.x - 15); x2 = std::max(x2, r.x + 15);
-            y1 = std::min(y1, r.y - 15); y2 = std::max(y2, r.y + 15);
+        for (auto const& i : m_items) {
+            x1 = std::min(x1, i.x - 45); x2 = std::max(x2, i.x + 45);
+            y1 = std::min(y1, i.y - 30); y2 = std::max(y2, i.y + 130);
         }
-        float k = std::min({350.f / (x2 - x1), 108.f / (y2 - y1), 2.f});
+        float k = std::min({360.f / (x2 - x1), 112.f / (y2 - y1), 1.6f});
         auto map = [&](float x, float y) {
             return ccp(210.f + (x - (x1 + x2) / 2) * k, 208.f + (y - (y1 + y2) / 2) * k);
         };
+        std::stable_sort(shapes.begin(), shapes.end(), [](Rect const& a, Rect const& b) {
+            return a.layer != b.layer ? a.layer < b.layer : a.order < b.order;
+        });
         auto sky = CCDrawNode::create();
         auto top = CCDrawNode::create();
         m_preview->addChild(sky, 0);
@@ -103,8 +116,12 @@ class DecorPopup : public geode::Popup {
             CCPoint p[4];
             int i = 0;
             for (auto [u, v] : {std::pair{-.5f, -.5f}, {.5f, -.5f}, {.5f, .5f}, {-.5f, .5f}})
-                p[i++] = map(r.x + u * r.w * c - v * r.h * s, r.y + u * r.w * s + v * r.h * c);
-            auto col = ccc4FFromccc3B(rgb(styleColor(m_index, r.color)));
+                {
+                p[i] = map(r.x + u * r.w * c - v * r.h * s, r.y + u * r.w * s + v * r.h * c);
+                p[i] = ccp(std::clamp(p[i].x, 25.f, 395.f), std::clamp(p[i].y, 149.f, 267.f));
+                i++;
+            }
+            auto col = ccc4FFromccc3B(rgb(colorOf(m_index, r.color)));
             (r.layer < 0 ? sky : top)->drawPolygon(p, 4, col, 0.f, col);
         }
         if (m_index == 2) drawSun(top, {370.f, 245.f}, 10.f);
@@ -116,17 +133,34 @@ class DecorPopup : public geode::Popup {
         if (shapes.size() > 8000) return status("Слишком большой участок, выдели меньше");
 
         auto editor = m_ui->m_editorLayer;
-        int base = 700 + m_index * 3; // own colour channels for every style
-        for (int k = 0; k < 3; k++) {
-            if (auto action = editor->m_levelSettings->m_effectManager->getColorAction(base + k)) {
-                action->m_color = rgb(styleColor(m_index, k));
-                action->m_fromColor = rgb(styleColor(m_index, k));
+        int base = 200 + m_index * 6; // own colour channels for every style
+        auto effects = editor->m_levelSettings->m_effectManager;
+        auto setColor = [&](int channel, unsigned c) {
+            if (auto action = effects->getColorAction(channel)) {
+                action->m_color = rgb(c);
+                action->m_fromColor = rgb(c);
             }
-        }
+        };
+        for (int k = 0; k < 6; k++) setColor(base + k, colorOf(m_index, k));
+        setColor(1000, colorOf(m_index, 5)); // game background
+        setColor(1001, colorOf(m_index, 4)); // ground
+
         std::string level;
+        float x1 = m_items[0].x, x2 = x1;
+        for (auto const& i : m_items) { x1 = std::min(x1, i.x); x2 = std::max(x2, i.x); }
         for (auto const& r : shapes) {
-            level += fmt::format("1,{},2,{:.2f},3,{:.2f},6,{:.1f},128,{:.3f},129,{:.3f},21,{},24,{},121,1,57,{};",
-                PIXEL, r.x, r.y, r.rot, r.w / 30.f, r.h / 30.f, base + r.color, r.layer, GROUP);
+            level += fmt::format("1,{},2,{:.2f},3,{:.2f},6,{:.1f},128,{:.3f},129,{:.3f},21,{},24,{},25,{},121,1,57,{};",
+                PIXEL, r.x, r.y, r.rot, r.w / 30.f, r.h / 30.f, base + r.color, r.layer, r.order, GROUP);
+        }
+        // colour triggers: the colours shift while the player moves forward
+        int step = 0;
+        for (float x = x1 + 120; x <= x2 && step < 100; x += 150, step++) {
+            for (int k : {0, 1, 4}) {
+                unsigned c = k == 4 ? mix(colorOf(m_index, (step + 1) % 3), 0x05050c, .45f)
+                                    : colorOf(m_index, (step + 1 + k) % 3);
+                level += fmt::format("1,899,2,{:.0f},3,{},7,{},8,{},9,{},10,0.6,23,{},57,{};",
+                    x, 400 + k * 30, (c >> 16) & 255, (c >> 8) & 255, c & 255, base + k, GROUP);
+            }
         }
         // marker that turns on the sun while playing
         if (m_index == 2)
@@ -153,11 +187,11 @@ class DecorPopup : public geode::Popup {
         if (auto many = m_ui->getSelectedObjects()) selected->addObjectsFromArray(many);
         if (!selected->count() && m_ui->m_selectedObject) selected->addObject(m_ui->m_selectedObject);
         for (auto obj : CCArrayExt<GameObject*>(selected)) {
-            bool spike = obj->m_objectType == GameObjectType::Hazard;
-            if (inGroup(obj, GROUP) || (!spike && obj->m_objectType != GameObjectType::Solid)) continue;
+            int kind = kindOf(obj);
+            if (inGroup(obj, GROUP) || kind < 0) continue;
             // editor y is 90 units above level-string y
             m_sources.push_back({obj->m_objectID, obj->getRotation(), obj->getScale()});
-            m_items.push_back({obj->getPositionX(), obj->getPositionY() - 90.f, obj->getRotation(), spike});
+            m_items.push_back({obj->getPositionX(), obj->getPositionY() - 90.f, obj->getRotation(), kind});
         }
     }
 
