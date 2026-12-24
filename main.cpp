@@ -27,6 +27,7 @@ static int kindOf(GameObject* obj) {
     if (in({10,11,12,13,45,46,47,99,101,111,200,201,202,203,286,287,660,745,747,749,1331,1334,1933})) return Portal;
     if (obj->m_objectType == GameObjectType::Hazard) return Spike;
     if (obj->m_objectType == GameObjectType::Solid) return Block;
+    if (obj->m_objectType == GameObjectType::Slope) return Slope;
     return -1;
 }
 static void drawSun(CCDrawNode* node, CCPoint c, float r) {
@@ -124,6 +125,7 @@ class DecorPopup : public geode::Popup {
                 i++;
             }
             auto col = ccc4FFromccc3B(rgb(colorOf(m_index, r.color)));
+            if (r.color >= 6) col.a = r.color == 6 ? .18f : .45f;
             (r.layer < 0 ? sky : top)->drawPolygon(p, 4, col, 0.f, col);
         }
         if (m_index == 2) drawSun(top, {370.f, 245.f}, 10.f);
@@ -134,7 +136,7 @@ class DecorPopup : public geode::Popup {
         if (shapes.empty()) return;
 
         auto editor = m_ui->m_editorLayer;
-        int base = 200 + m_index * 6; // own colour channels for every style
+        int base = 200 + m_index * 8; // own colour channels for every style
         auto effects = editor->m_levelSettings->m_effectManager;
         auto setColor = [&](int channel, unsigned c) {
             if (auto action = effects->getColorAction(channel)) {
@@ -142,7 +144,16 @@ class DecorPopup : public geode::Popup {
                 action->m_fromColor = rgb(c);
             }
         };
-        for (int k = 0; k < 6; k++) setColor(base + k, colorOf(m_index, k));
+        for (int k = 0; k < 8; k++) setColor(base + k, colorOf(m_index, k));
+        for (int k : {6, 7}) { // real translucent glow
+            if (auto action = effects->getColorAction(base + k)) {
+                float a = k == 6 ? .18f : .45f;
+                action->m_blending = true;
+                action->m_currentOpacity = a;
+                action->m_fromOpacity = a;
+                action->m_toOpacity = a;
+            }
+        }
         setColor(1000, colorOf(m_index, 5)); // game background
         setColor(1001, colorOf(m_index, 4)); // ground
 
@@ -156,11 +167,13 @@ class DecorPopup : public geode::Popup {
         // colour triggers: the colours shift while the player moves forward
         int step = 0;
         for (float x = x1 + 120; x <= x2 && step < 2000; x += 150, step++) {
-            for (int k : {0, 1, 4}) {
+            for (int k : {0, 1, 4, 6, 7}) {
                 unsigned c = k == 4 ? mix(colorOf(m_index, (step + 1) % 3), 0x05050c, .45f)
-                                    : colorOf(m_index, (step + 1 + k) % 3);
-                level += fmt::format("1,899,2,{:.0f},3,{},7,{},8,{},9,{},10,0.6,23,{},57,{};",
-                    x, 400 + k * 30, (c >> 16) & 255, (c >> 8) & 255, c & 255, base + k, GROUP);
+                                    : colorOf(m_index, (step + 1 + (k >= 6 ? 0 : k)) % 3);
+                // colour triggers must repeat opacity and blending, or the glow turns solid
+                auto glow = k == 6 ? ",17,1,35,0.18" : k == 7 ? ",17,1,35,0.45" : "";
+                level += fmt::format("1,899,2,{:.0f},3,{},7,{},8,{},9,{},10,0.6,23,{},57,{}{};",
+                    x, 400 + k * 30, (c >> 16) & 255, (c >> 8) & 255, c & 255, base + k, GROUP, glow);
             }
         }
         // marker that turns on the sun while playing
@@ -192,7 +205,9 @@ class DecorPopup : public geode::Popup {
             if (inGroup(obj, GROUP) || kind < 0) continue;
             // editor y is 90 units above level-string y
             m_sources.push_back({obj->m_objectID, obj->getRotation(), obj->getScale()});
-            m_items.push_back({obj->getPositionX(), obj->getPositionY() - 90.f, obj->getRotation(), kind});
+            m_items.push_back({obj->getPositionX(), obj->getPositionY() - 90.f, obj->getRotation(), kind,
+                (obj->getContentSize().width > 45 ? 60.f : 30.f) * obj->getScale(), 30.f * obj->getScale(),
+                obj->isFlipX(), obj->isFlipY()});
         }
     }
 

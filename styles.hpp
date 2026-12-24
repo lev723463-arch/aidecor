@@ -5,8 +5,9 @@
 // Pure generator (no Geode): every decoration is a rotated, stretched square.
 struct Rect { float x, y, w, h, rot; int color; int layer; int order = 0; };
 // colors: 0 main, 1 accent, 2 detail, 3 block fill, 4 glow, 5 background
-enum Kind { Block, Spike, Saw, Orb, Pad, Portal };
-struct Item { float x, y, rot; int kind; };
+// 6 soft glow, 7 strong glow (translucent, additive)
+enum Kind { Block, Spike, Saw, Orb, Pad, Portal, Slope };
+struct Item { float x, y, rot; int kind; float w = 30, h = 30; bool fx = false, fy = false; };
 enum Shape { Frame, Drop, Smile, Bulbs, Bolt, Ring, Line, Leaf, Bubble, Wave, Crack, Icicle, Sign, Sand,
     Star, Crystal, Horns, Halo, Gear, Flame, Plank, Brick, Candy, Cube, Grid, Glitch, Moss, Flake, Flower,
     Glyph, Flask, Cross, Hex, Eye, Garland, Planet, Cloud, Rays, Orbit, Anchor };
@@ -114,7 +115,7 @@ inline unsigned mix(unsigned x, unsigned y, float t) {
 }
 inline unsigned colorOf(int style, int k) {
     auto const& s = STYLES[style];
-    if (k == 0) return s.a;
+    if (k == 0 || k >= 6) return s.a;
     if (k == 1) return s.b;
     if (k == 2) return s.c;
     if (k == 3) return mix(s.a, 0x05050c, .72f);
@@ -153,6 +154,13 @@ inline std::vector<Rect> generate(std::vector<Item> const& items, int index) {
             float px = x - 70 + ((n * 53 + k * 41) % 140), py = low + 60 + ((n * 29 + k * 67 + index) % int(tall - 70));
             out.push_back({px, py, 4.f + k % 2 * 3, 4.f + k % 2 * 3, 45, k % 2 ? 1 : 2, -3, -10});
         }
+        out.push_back({x - 30, high - beam / 2, 26, beam, 0, 6, -3, -21});
+        if (n % 3 == 1) {
+            float mx = x + 20, my = y2 + 150;
+            for (int k = 0; k < 4; k++) out.push_back({mx, my, 34.f + k * 16, 34.f + k * 16, k * 22.5f, 6, -3, -18 + k});
+            out.push_back({mx, my, 26, 26, 0, 1, -3, -12});
+            out.push_back({mx, my, 26, 26, 45, 1, -3, -12});
+        }
         Painter p{out, x, y2 + (n % 2 ? 130.f : 100.f), 0, 30, -3, -5};
         p.shape(n % 2 ? st.extra : st.sky);
     }
@@ -168,6 +176,7 @@ inline std::vector<Rect> generate(std::vector<Item> const& items, int index) {
             p.order = 1; p.rect(0, -.5f, 1.8f, .8f, 4); p.rect(0, .5f, 1.5f, .12f, 4);
             p.path({-.62f,-.62f,.62f,-.62f,.62f,.62f,-.62f,.62f,-.62f,-.62f}, 4, .07f);
             for (float cx : {-.72f, .72f}) for (float cy : {-.72f, .72f}) p.rect(cx, cy, .14f, .14f, 1, 45);
+            p.rect(0, .62f, 1.8f, .55f, 6); p.line(-.55f, .25f, -.2f, .6f, 7, .1f);
             p.order = 2; p.s = 9; p.shape(st.block); p.s = 15;
             // bright rim and glow only on open sides
             for (auto [dx, dy] : {std::pair{0, 1}, {0, -1}, {1, 0}, {-1, 0}}) {
@@ -176,6 +185,8 @@ inline std::vector<Rect> generate(std::vector<Item> const& items, int index) {
                 edge.rect(dx * .9f, dy * .9f, dx ? .2f : 2, dy ? .2f : 2, 0);
                 edge.order = 4; edge.rect(dx * .72f, dy * .72f, dx ? .07f : 1.8f, dy ? .07f : 1.8f, 1);
                 Painter glow{out, i.x, i.y, 0, 15, -1};
+                glow.order = -3; glow.rect(dx * 1.45f, dy * 1.45f, dx ? .9f : 2, dy ? .9f : 2, 6);
+                glow.order = -2; glow.rect(dx * 1.2f, dy * 1.2f, dx ? .4f : 2, dy ? .4f : 2, 7); glow.order = 0;
                 int seed = int(std::abs(i.x) / 30);
                 if (dy == 1) for (int k = 0; k < 3; k++) {
                     float h = .2f + ((seed + k * 2) % 4) * .12f;
@@ -193,15 +204,41 @@ inline std::vector<Rect> generate(std::vector<Item> const& items, int index) {
             Painter p{out, i.x, i.y, i.rot, 15, 5};
             for (int row = 0; row < 7; row++) p.rect(0, -.86f + row * .27f, 1.8f - row * .26f, .28f, row < 3 ? 4 : 3);
             p.order = 1; p.rect(0, -.15f, .12f, 1.3f, 4);
-            p.order = 2; p.dot(0, 1.2f, .09f, 1);
+            p.order = 2; p.dot(0, 1.2f, .09f, 1); p.dot(0, 1.05f, .34f, 6);
+            p.path({-1.15f,-1,0,1.2f,1.15f,-1}, 7, .2f);
             p.path({-.95f,-.95f,0,.95f,.95f,-.95f}, 0, .18f);
             p.line(-.95f, -.95f, .95f, -.95f, 1, .14f);
             p.s = 5; p.cy -= 4; p.shape(st.spike);
+        } else if (i.kind == Slope) {
+            float hw = i.w / 2, hh = i.h / 2, mx = i.fx ? -1.f : 1.f, my = i.fy ? -1.f : 1.f;
+            Painter p{out, i.x, i.y, i.rot, 1, 5};
+            auto seg = [&](float ax, float ay, float bx, float by, int c, float width) {
+                p.line(ax * mx, ay * my, bx * mx, by * my, c, width);
+            };
+            // base shape rises to the right: filled with thin columns
+            int n = std::max(8, int(i.w / 3));
+            for (int k = 0; k < n; k++) {
+                float cw = i.w / n, x = -hw + cw * (k + .5f), h = i.h * (k + .5f) / n;
+                p.order = 0; p.rect(x * mx, (-hh + h / 2) * my, cw + .3f, h, 3);
+                p.order = 1; p.rect(x * mx, (-hh + h * .25f) * my, cw + .3f, h * .5f, 4);
+            }
+            p.order = 3; seg(-hw, -hh, hw, hh, 0, 3.2f); seg(-hw, -hh, hw, -hh, 0, 1.8f); seg(hw, -hh, hw, hh, 0, 1.8f);
+            p.order = 4; seg(-hw + 3, -hh + .5f, hw - .5f, hh - 3, 1, 1.2f);
+            p.layer = -1; p.order = -2; seg(-hw, -hh, hw, hh, 7, 9); p.order = -3; seg(-hw, -hh, hw, hh, 6, 18);
+            p.layer = 5; p.order = 5;
+            for (float t : {.3f, .6f}) p.rect((-hw + i.w * (t + .12f)) * mx, (-hh + i.h * t * .5f) * my, 4, 4, 2, 45);
+        } else if (i.kind == Pad) {
+            Painter p{out, i.x, i.y, i.rot, 15, -1};
+            p.order = -2; p.rect(0, .5f, 2.6f, 2, 6); p.rect(0, .1f, 1.8f, 1, 6);
+            p.order = 0; p.rect(0, -.3f, 2.3f, .16f, 0); p.rect(0, -.3f, 1.4f, .07f, 1);
+            for (int k = 0; k < 3; k++) p.path({-.6f + k * .1f, .5f + k * .55f, 0, .9f + k * .55f, .6f - k * .1f, .5f + k * .55f}, k == 1 ? 1 : 0, .14f - k * .03f);
+            for (float x : {-1.1f, 1.1f}) p.dot(x, .5f, .1f, 2);
         } else {
             float r = i.kind == Saw ? 34 : i.kind == Portal ? 46 : 22;
             Painter p{out, i.x, i.y, 0, r, -1};
-            p.arc(0, 0, 1, i.kind == Pad ? .35f : 1, 4, 0, 360, 14);
-            p.order = 1; p.arc(0, 0, .82f, i.kind == Pad ? .28f : .82f, 0, 0, 360, 12);
+            p.order = -3; p.arc(0, 0, 1.25f, 1.25f, 6, 0, 360, 14); p.dot(0, 0, .55f, 6);
+            p.order = 0; p.arc(0, 0, 1, 1, 4, 0, 360, 14);
+            p.order = 1; p.arc(0, 0, .82f, .82f, 0, 0, 360, 12); p.arc(0, 0, 1.1f, 1.1f, 7, 0, 360, 16);
             for (int k = 0; k < 8; k++) {
                 float a = k * .7854f;
                 p.dot(1.25f * std::cos(a), 1.25f * std::sin(a), k % 2 ? .07f : .11f, k % 2 ? 2 : 1);
