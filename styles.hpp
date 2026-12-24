@@ -144,7 +144,7 @@ inline std::vector<Rect> generate(std::vector<Item> const& items, int index) {
         Painter p{out, x1 + n * 150.f, y2 + (n % 2 ? 130.f : 100.f), 0, 30, -3, -5};
         p.shape(n % 2 ? st.extra : st.sky);
     }
-    auto near = [&](float x, float y) {
+    auto hasBlock = [&](float x, float y) {
         return std::any_of(items.begin(), items.end(), [&](Item const& i) {
             return i.kind == Block && std::abs(i.x - x) < 8 && std::abs(i.y - y) < 8;
         });
@@ -157,7 +157,7 @@ inline std::vector<Rect> generate(std::vector<Item> const& items, int index) {
             p.order = 2; p.s = 9; p.shape(st.block); p.s = 15;
             // bright rim and glow only on open sides
             for (auto [dx, dy] : {std::pair{0, 1}, {0, -1}, {1, 0}, {-1, 0}}) {
-                if (near(i.x + dx * 30.f, i.y + dy * 30.f)) continue;
+                if (hasBlock(i.x + dx * 30.f, i.y + dy * 30.f)) continue;
                 Painter edge{out, i.x, i.y, 0, 15, 5, 3};
                 edge.rect(dx * .9f, dy * .9f, dx ? .2f : 2, dy ? .2f : 2, 0);
                 edge.order = 4; edge.rect(dx * .72f, dy * .72f, dx ? .07f : 1.8f, dy ? .07f : 1.8f, 1);
