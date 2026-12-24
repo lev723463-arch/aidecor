@@ -59,10 +59,18 @@ class DecorPopup : public geode::Popup {
 
     std::vector<Rect> build(std::vector<Item> const& items) {
         if (m_intro < 0) return generate(items, m_index);
-        float x = m_center.x, y = m_center.y;
-        if (!items.empty()) { x = items[0].x + 150; y = items[0].y + 200; }
-        if (m_intro == 1) return tidalBanner(x, y - 100);
-        return introCard(m_intro, x, y);
+        // anchor: the selected block the player runs on
+        float x = m_center.x, y = m_center.y - 100;
+        if (!items.empty()) { x = items[0].x; y = items[0].y; }
+        float k = m_intro == 1 ? .7f : .55f; // small enough to sit at the top of the screen
+        float cx = x + 105, cy = y + (m_intro == 1 ? 140.f : 145.f);
+        auto card = m_intro == 1 ? tidalBanner(0, 0) : introCard(m_intro, 0, 0);
+        for (auto& r : card) {
+            r.x = cx + r.x * k; r.y = cy + r.y * k; r.w *= k; r.h *= k;
+            r.layer = 9;
+            if (m_intro != 1) { r.order += 45; r.part = 3; }
+        }
+        return card;
     }
 
     void button(char const* text, CCPoint pos, std::function<void()> fn, float w = 110.f, CCMenu* menu = nullptr) {
@@ -113,10 +121,11 @@ class DecorPopup : public geode::Popup {
             y1 = std::min(y1, i.y - 30); y2 = std::max(y2, i.y + 130);
         }
         if (m_intro >= 0) {
-            float cx = m_center.x, cy = m_center.y;
-            if (!part.empty()) { cx = part[0].x + 150; cy = part[0].y + 200; }
-            if (m_intro == 1) cy -= 100;
-            x1 = cx - 250; x2 = cx + 250; y1 = cy - 125; y2 = cy + 125;
+            x1 = y1 = 1e9f; x2 = y2 = -1e9f;
+            for (auto const& r : shapes) {
+                x1 = std::min(x1, r.x - r.w / 2); x2 = std::max(x2, r.x + r.w / 2);
+                y1 = std::min(y1, r.y - r.h / 2); y2 = std::max(y2, r.y + r.h / 2);
+            }
         }
         float k = std::min({360.f / (x2 - x1), 112.f / (y2 - y1), 1.6f});
         auto map = [&](float x, float y) {
@@ -185,37 +194,42 @@ class DecorPopup : public geode::Popup {
         float x1 = 0, x2 = -1;
         if (m_intro < 0) x1 = x2 = m_items[0].x;
         if (m_intro < 0) for (auto const& i : m_items) { x1 = std::min(x1, i.x); x2 = std::max(x2, i.x); }
-        bool banner = m_intro == 1;
+        bool intro = m_intro >= 0;
         float trigger = 0;
         int group = 9100;
-        if (banner) {
+        if (intro) {
             trigger = std::max(30.f, m_items.empty() ? m_center.x : m_items[0].x);
             for (auto obj : CCArrayExt<GameObject*>(editor->m_objects))
-                while (inGroup(obj, group) || inGroup(obj, group + 1)) group += 2;
-            shapes = tidalBanner(trigger + 105, 110); // the player is left of the screen centre
+                while (inGroup(obj, group) || inGroup(obj, group + 1) || inGroup(obj, group + 2)) group += 3;
         }
+        // part 1 comes from the left, part 2 from the right, part 3 from above
         for (auto const& r : shapes) {
             float px = r.x + (r.part == 1 ? -700 : r.part == 2 ? 700 : 0);
+            float py = r.y + (r.part == 3 ? 500 : 0);
             std::string groups = std::to_string(GROUP);
             if (r.part) groups += "." + std::to_string(group + r.part - 1);
             level += fmt::format("1,{},2,{:.2f},3,{:.2f},6,{:.1f},128,{:.3f},129,{:.3f},21,{},24,{},25,{},121,1,57,{};",
-                PIXEL, px, r.y, r.rot, r.w / 30.f, r.h / 30.f,
+                PIXEL, px, py, r.rot, r.w / 30.f, r.h / 30.f,
                 r.color >= 10 ? 590 + r.color : base + r.color, r.layer, r.order, groups);
         }
-        for (int part = 0; banner && part < 2; part++) {
-            int g = group + part, dir = part ? -700 : 700, row = 450 + part * 60;
+        std::vector<int> parts;
+        if (m_intro == 1) parts = {1, 2};
+        else if (intro) parts = {3};
+        for (int part : parts) {
+            int g = group + part - 1, row = 450 + part * 120;
+            int dx = part == 1 ? 700 : part == 2 ? -700 : 0, dy = part == 3 ? -500 : 0;
             auto alpha = [&](float x, int y, int opacity) {
                 level += fmt::format("1,1007,2,{:.0f},3,{},10,0,35,{},51,{},57,{};", x, y, opacity, g, GROUP);
             };
-            auto move = [&](float x, int y, int dx) {
-                level += fmt::format("1,901,2,{:.0f},3,{},28,{},29,0,10,0.6,30,3,85,2,51,{},57,{};", x, y, dx, g, GROUP);
+            auto move = [&](float x, int y, int mx, int my) {
+                level += fmt::format("1,901,2,{:.0f},3,{},28,{},29,{},10,0.6,30,3,85,2,51,{},57,{};", x, y, mx, my, g, GROUP);
             };
             alpha(0, row, 0);        // hidden from the start
             alpha(trigger, row, 1);  // show
-            move(trigger, row + 30, dir); // slide in
-            // follow the player while the banner is on screen
-            level += fmt::format("1,901,2,{:.0f},3,{},28,0,29,0,10,3.4,51,{},58,1,57,{};", trigger + 2, row + 90, g, GROUP);
-            move(trigger + 800, row, -dir); // slide out
+            move(trigger, row + 30, dx, dy); // slide in
+            // follow the player while the intro is on screen
+            level += fmt::format("1,901,2,{:.0f},3,{},28,0,29,0,10,3.4,51,{},58,1,57,{};", trigger + 2, row + 60, g, GROUP);
+            move(trigger + 800, row, -dx, -dy); // slide out
             alpha(trigger + 1010, row + 30, 0);
         }
         // colour triggers: the colours shift while the player moves forward
