@@ -16,8 +16,8 @@ inline Style const STYLES[] = {
  {"Чёрная дыра TON 618",0xffaa33,0xfff0c0,0x221133,Line,Star,Orbit,Star}, {"Кровавый",0x8a0f1e,0xe0243a,0x3a040a,Frame,Drop,Drop,Flame},
  {"Весёлый",0x55caff,0xffffff,0xffd23a,Smile,Smile,Cloud,Rays}, {"Безумное время",0xff2bd6,0x2bf0ff,0xfff02b,Bulbs,Star,Rays,Garland},
  {"Безумие 2",0x36cfff,0xffffff,0x6a3cff,Bolt,Bolt,Bolt,Cross}, {"Безумие 3",0xff4f4f,0x4fff7a,0x4f9bff,Ring,Ring,Wave,Orbit},
- {"Лимбо",0x5a4be0,0xff3045,0x101a5a,Line,Line,Halo,Line}, {"Джунгли",0x2f9e48,0x8fe05a,0xfff27a,Leaf,Leaf,Leaf,Bulbs},
- {"Под водой",0x18b6dd,0xbff4ff,0xff7a9c,Flower,Bubble,Rays,Bubble}, {"Приливная волна",0x20d8c8,0xffe6a8,0x0a5f9a,Wave,Bubble,Wave,Drop},
+ {"Лимбо",0xa23cff,0xf0d8ff,0x3a44f0,Line,Line,Halo,Line}, {"Джунгли",0x2f9e48,0x8fe05a,0xfff27a,Leaf,Leaf,Leaf,Bulbs},
+ {"Под водой",0x18b6dd,0xbff4ff,0xff7a9c,Flower,Bubble,Rays,Bubble}, {"Приливная волна",0x1c8cff,0xd8fbff,0x1040b8,Wave,Bubble,Wave,Drop},
  {"Неон",0xff42b8,0x42f5ff,0x7a2bff,Frame,Frame,Grid,Star}, {"Лава",0xff6a1f,0xffc22b,0x4a1205,Crack,Flame,Flame,Drop},
  {"Лёд",0x9beaff,0xffffff,0x4a8fd0,Icicle,Icicle,Flake,Crystal}, {"Киберпанк",0xc94cff,0x2bffd5,0xfff02b,Sign,Line,Sign,Glitch},
  {"Пустыня",0xe7b05d,0xfbe3a8,0xa86a2c,Sand,Sand,Sand,Orbit}, {"Гроза",0x829aff,0xfff58a,0x3a4266,Frame,Bolt,Cloud,Bolt},
@@ -123,9 +123,73 @@ inline unsigned colorOf(int style, int k) {
     if (k == 2) return s.c;
     if (k == 3) return mix(s.a, 0x05050c, .72f);
     if (k == 4) return mix(s.a, 0x05050c, .45f);
-    if (style == 9) return 0x0d5c96; // sea
+    if (style == 9) return 0x03103a; // deep sea
+    if (style == 6) return 0x0e0426; // violet night
     if (style == 2) return 0x2a8fe0; // blue sky for the cheerful style
     return mix(s.c, 0x05050c, .82f);
+}
+
+// Own compositions in the mood of the two levels: deep-sea foam, and neon squares.
+inline void themedBackground(std::vector<Rect>& out, bool sea, float left, float low, float high, int columns) {
+    float tall = high - low;
+    for (int n = 0; n < columns; n++) {
+        float x = left + n * 150 + 75;
+        out.push_back({x, (low + high) / 2, 151, tall, 0, 5, -3, -40});
+        out.push_back({x - 40, (low + high) / 2, 34, tall, 0, 6, -3, -30}); // light column
+        out.push_back({x - 40, (low + high) / 2, 8, tall, 0, 6, -3, -29});
+        if (sea) {
+            // flower gears
+            for (int f = 0; f < 2; f++) {
+                float r = f ? 17.f : 30.f;
+                Painter g{out, x + (f ? -45.f : 30.f), low + tall * (f ? .74f : .27f) + (n % 3) * 9, 0, r, -3, -15};
+                for (int k = 0; k < 6; k++) g.rect(0, 0, 2.2f, .34f, 4, k * 30.f);
+                g.order = -14; g.arc(0, 0, .65f, .65f, 0, 0, 360, 10);
+                g.order = -13; g.dot(0, 0, .3f, 3); g.dot(0, 0, .12f, 1);
+            }
+            // foam along the floor and the ceiling
+            for (int k = 0; k < 8; k++) {
+                float fx = x - 66 + k * 19.f, h = 10.f + ((n * 3 + k * 5) % 4) * 5;
+                for (float edge : {low, high}) {
+                    out.push_back({fx, edge, h + 6, h + 6, 45, 0, -1, -6});
+                    out.push_back({fx + 5, edge, h, h, 45, 1, -1, -5});
+                }
+                out.push_back({fx + 8, low + 30 + (k * 37 + n * 17) % 50, 4, 4, 45, 1, -3, -8});
+            }
+        } else {
+            // floating outlined shapes
+            for (int k = 0; k < 7; k++) {
+                float px = x - 65 + ((n * 47 + k * 59) % 135), py = low + 25 + ((n * 31 + k * 73) % int(tall - 50));
+                float r = 7.f + (n + k * 3) % 4 * 3;
+                Painter g{out, px, py, ((n + k) % 4) * 15.f, r, -3, -18};
+                int color = k % 3 == 0 ? 2 : 0;
+                switch ((n + k) % 4) {
+                case 0: g.path({-1,-1,1,-1,1,1,-1,1,-1,-1}, color, .2f); g.dot(0, 0, .25f, 1); break;
+                case 1: g.path({-1,-.8f,1,-.8f,0,1,-1,-.8f}, color, .2f); break;
+                case 2: g.arc(0, 0, 1, 1, color, 0, 360, 8); break;
+                default: g.rect(0, 0, 1.3f, 1.3f, 4, 45); g.line(-.4f, 0, .4f, 0, 1, .16f); break;
+                }
+                g.layer = -3; g.order = -19; g.dot(0, 0, 1.2f, 6);
+            }
+        }
+    }
+}
+inline void themedBlock(std::vector<Rect>& out, bool sea, float x, float y, int variant) {
+    Painter p{out, x, y, 0, 15, 5, 3};
+    p.rect(0, 0, 1.56f, 1.56f, 3); // clean plate over the generic ornament
+    p.order = 4;
+    if (sea) {
+        p.path({-.6f,-.6f,.6f,-.6f,.6f,.6f,-.6f,.6f,-.6f,-.6f}, 0, .14f);
+        if (variant % 2) p.path({-.45f,-.2f,0,.3f,.45f,-.2f}, 1, .16f);
+        else { p.dot(0, 0, .2f, 0); p.dot(0, 0, .08f, 1); }
+        return;
+    }
+    p.path({-.66f,-.66f,.66f,-.66f,.66f,.66f,-.66f,.66f,-.66f,-.66f}, variant % 2 ? 2 : 0, .14f);
+    switch (variant % 4) {
+    case 0: p.line(-.4f, -.4f, .4f, .4f, 1, .14f); break;
+    case 1: p.path({-.38f,-.3f,.38f,-.3f,0,.4f,-.38f,-.3f}, 1, .1f); break;
+    case 2: p.rect(0, 0, .5f, .5f, 0); p.dot(0, 0, .09f, 1); break;
+    default: p.path({-.4f,0,.4f,0}, 1, .12f); p.path({0,-.4f,0,.4f}, 1, .12f); break;
+    }
 }
 
 // Filled blocks with glowing edges, filled spikes, rings around saws/orbs/portals and a background.
@@ -141,7 +205,9 @@ inline std::vector<Rect> generate(std::vector<Item> const& items, int index) {
     // background: dark backdrop, light streaks, scenery
     float left = x1 - 150, right = x2 + 150, low = std::max(0.f, y1 - 90), high = y2 + 180;
     int columns = int((right - left) / 150) + 1;
-    for (int n = 0; n < columns; n++) {
+    bool sea = index == 9, limbo = index == 6;
+    if (sea || limbo) themedBackground(out, sea, left, low, high, columns);
+    for (int n = 0; !sea && !limbo && n < columns; n++) {
         float x = left + n * 150 + 75, tall = high - low;
         out.push_back({x, (low + high) / 2, 151, tall, 0, 5, -3, -40});
         // far hills and light beams
@@ -165,6 +231,19 @@ inline std::vector<Rect> generate(std::vector<Item> const& items, int index) {
             out.push_back({mx, my, 26, 26, 0, 1, -3, -12});
             out.push_back({mx, my, 26, 26, 45, 1, -3, -12});
         }
+        float tower = 90.f + (n * 61 + index * 7) % 90, tx = x + (n % 2 ? 35.f : -35.f);
+        out.push_back({tx, low + tower / 2, 34, tower, 0, 5, -3, -27});
+        for (int side : {-1, 1}) out.push_back({tx + side * 17, low + tower / 2, 2, tower, 0, 4, -3, -26});
+        out.push_back({tx, low + tower, 42, 4, 0, 4, -3, -26});
+        for (int w = 0; w < int(tower / 18) - 1; w++) for (int side : {-1, 1})
+            if ((w * 3 + n + side) % 4) out.push_back({tx + side * 7, low + 14 + w * 18, 5, 8, 0, (w + n) % 3 ? 4 : 2, -3, -25});
+        float chain = 30.f + (n * 23) % 50;
+        for (int c = 0; c * 10 < chain; c++) out.push_back({x + 68, high - 5 - c * 10, c % 2 ? 3.f : 7.f, 9, 0, 4, -3, -16});
+        out.push_back({x + 68, high - chain - 10, 11, 11, 45, 1, -3, -15});
+        if (n % 2 == 0) {
+            Painter ring{out, x - 20, y2 + 55, 0, 62, -3, -24};
+            ring.arc(0, 0, 1, 1, 4, 0, 360, 20); ring.arc(0, 0, .72f, .72f, 7, 0, 360, 16);
+        }
         Painter p{out, x, y2 + (n % 2 ? 130.f : 100.f), 0, 30, -3, -5};
         p.shape(n % 2 ? st.extra : st.sky);
     }
@@ -181,13 +260,26 @@ inline std::vector<Rect> generate(std::vector<Item> const& items, int index) {
             p.path({-.62f,-.62f,.62f,-.62f,.62f,.62f,-.62f,.62f,-.62f,-.62f}, 4, .07f);
             for (float cx : {-.72f, .72f}) for (float cy : {-.72f, .72f}) p.rect(cx, cy, .14f, .14f, 1, 45);
             p.rect(0, .62f, 1.8f, .55f, 6); p.line(-.55f, .25f, -.2f, .6f, 7, .1f);
-            p.order = 2; p.s = 9; p.shape(st.block); p.s = 15;
+            p.order = 2;
+            int variant = (int(std::abs(i.x) / 30) + 2 * int(std::abs(i.y) / 30)) % 6;
+            if (variant == 2) { p.s = 10; p.shape(st.spike); }
+            else if (variant == 5) { p.dot(0, 0, .42f, 4); p.dot(0, 0, .24f, 0); p.order = 3; p.dot(0, 0, .09f, 1); }
+            else { p.s = 9; p.shape(st.block); }
+            p.s = 15;
+            if (sea || limbo) themedBlock(out, sea, i.x, i.y, variant);
             // bright rim and glow only on open sides
             for (auto [dx, dy] : {std::pair{0, 1}, {0, -1}, {1, 0}, {-1, 0}}) {
                 if (hasBlock(i.x + dx * 30.f, i.y + dy * 30.f)) continue;
                 Painter edge{out, i.x, i.y, 0, 15, 5, 3};
                 edge.rect(dx * .9f, dy * .9f, dx ? .2f : 2, dy ? .2f : 2, 0);
                 edge.order = 4; edge.rect(dx * .72f, dy * .72f, dx ? .07f : 1.8f, dy ? .07f : 1.8f, 1);
+                if (dy == -1 || dx == 1) {
+                    Painter depth{out, i.x, i.y, 0, 15, 1};
+                    depth.order = dy ? 2 : 1;
+                    depth.rect(dx * 1.22f + (dy ? .22f : 0), dy * 1.22f - (dx ? .22f : 0), dx ? .44f : 2, dy ? .44f : 2, 4);
+                    depth.order = 3;
+                    depth.rect(dx * 1.45f + (dy ? .44f : 0), dy * 1.45f - (dx ? .44f : 0), dx ? .07f : 2, dy ? .07f : 2, 0);
+                }
                 Painter glow{out, i.x, i.y, 0, 15, -1};
                 glow.order = -3; glow.rect(dx * 1.45f, dy * 1.45f, dx ? .9f : 2, dy ? .9f : 2, 6);
                 glow.order = -2; glow.rect(dx * 1.2f, dy * 1.2f, dx ? .4f : 2, dy ? .4f : 2, 7); glow.order = 0;

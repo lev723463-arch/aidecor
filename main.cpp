@@ -234,10 +234,16 @@ class DecorPopup : public geode::Popup {
         }
         // colour triggers: the colours shift while the player moves forward
         int step = 0;
-        for (float x = x1 + 120; x <= x2 && step < 2000; x += 150, step++) {
+        for (float x = x1 + 120; m_index != 9 && x <= x2 && step < 2000; x += 150, step++) { // the sea stays blue
             for (int k : {0, 1, 4, 6, 7}) {
                 unsigned c = k == 4 ? mix(colorOf(m_index, (step + 1) % 3), 0x05050c, .45f)
                                     : colorOf(m_index, (step + 1 + (k >= 6 ? 0 : k)) % 3);
+                // limbo swings between purple and blue
+                if (m_index == 6 && k < 6) {
+                    bool blue = step % 2 == 0;
+                    c = k == 1 ? colorOf(6, 1) : k == 0 ? colorOf(6, blue ? 2 : 0) : mix(colorOf(6, blue ? 2 : 0), 0x05050c, .45f);
+                }
+                if (m_index == 6 && k >= 6) c = colorOf(6, step % 2 == 0 ? 2 : 0);
                 // colour triggers must repeat opacity and blending, or the glow turns solid
                 auto glow = k == 6 ? ",17,1,35,0.18" : k == 7 ? ",17,1,35,0.45" : "";
                 level += fmt::format("1,899,2,{:.0f},3,{},7,{},8,{},9,{},10,0.6,23,{},57,{}{};",
