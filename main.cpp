@@ -274,47 +274,108 @@ class DecorPopup : public geode::Popup {
         status(fmt::format("Применено: {}", STYLES[m_index].name));
     }
 
-    // Fakes: real-looking copies of the selection that never collide, see-through and colour-shifting.
-    // With the Limbo style there are two sets that blink in turns.
+    // Fakes: swarms of copies of the selected objects (no touch) that drift around.
+    // The real objects get their own steady glow so they can be told apart.
     void fakes() {
+        if (m_items.empty()) return status("Сначала выдели объекты");
         auto editor = m_ui->m_editorLayer;
+        constexpr int groups = 6;
         int group = 9100;
-        for (auto obj : CCArrayExt<GameObject*>(editor->m_objects))
-            while (inGroup(obj, group) || inGroup(obj, group + 1) || inGroup(obj, group + 2) || inGroup(obj, group + 3)) group += 4;
-        bool twins = m_index == 6;
-        int sets = twins ? 2 : 1, count = 0;
-        std::string level;
-        float x1 = 1e9f, x2 = -1e9f;
-        for (size_t i = 0; i < m_items.size(); i++) {
-            auto const& it = m_items[i];
-            if (it.kind != Block && it.kind != Spike && it.kind != Slope && it.kind != Saw) continue;
+        auto used = [&](int first) {
+            for (auto obj : CCArrayExt<GameObject*>(editor->m_objects))
+                for (int g = first; g < first + groups + 30; g++)
+                    if (inGroup(obj, g)) return true;
+            return false;
+        };
+        while (group < 9900 && used(group)) group += groups + 30;
+
+        float x1 = 1e9f, x2 = -1e9f, y1 = 1e9f, y2 = -1e9f;
+        for (auto const& it : m_items) {
             x1 = std::min(x1, it.x); x2 = std::max(x2, it.x);
-            for (int s = 0; s < sets; s++, count++) {
-                level += fmt::format("1,{},2,{:.2f},3,{:.2f},4,{},5,{},6,{:.1f},32,{:.3f},21,{},22,{},121,1,57,{}.{};",
-                    m_sources[i].id, it.x + s * 15.f, it.y + 90.f + s * 90.f, it.fx ? 1 : 0, (it.fy != (s == 1)) ? 1 : 0,
-                    m_sources[i].rot, m_sources[i].scale, 650 + s, 650 + s, GROUP, group + s);
-            }
+            y1 = std::min(y1, it.y); y2 = std::max(y2, it.y);
         }
-        if (!count) return status("Выдели блоки, шипы, скаты или пилы");
+        float low = std::max(15.f, y1 - 60), high = y2 + 180, width = x2 - x1 + 180;
+
+        std::string level;
+        unsigned seed = 12345;
+        auto rnd = [&](float range) {
+            seed = seed * 1103515245u + 12345u;
+            return ((seed >> 16) % 1000) / 1000.f * range;
+        };
+        // few fake blocks, more fake portals/orbs/spikes, all on a tidy grid away from real ones
+        std::vector<size_t> pool;
+        int blocks = 0;
+        for (size_t i = 0; i < m_items.size(); i++) {
+            bool solid = m_items[i].kind == Block || m_items[i].kind == Slope;
+            if (solid) { if (blocks++ % 4 == 0) pool.push_back(i); }
+            else { pool.push_back(i); pool.push_back(i); }
+        }
+        int count = 0;
+        int wanted = std::min(200, std::max(12, int(pool.size())));
+        std::vector<CCPoint> taken;
+        for (int n = 0; !pool.empty() && n < wanted * 8 && count < wanted; n++) {
+            size_t i = pool[count % pool.size()];
+            float x = x1 - 90 + int(rnd(width) / 60) * 60.f, y = low + int(rnd(high - low) / 60) * 60.f;
+            bool busy = std::any_of(m_items.begin(), m_items.end(), [&](Item const& it) {
+                float gap = it.kind == Block || it.kind == Slope ? 45.f : 90.f;
+                return std::abs(it.x - x) < gap && std::abs(it.y - y) < gap;
+            });
+            for (auto const& p : taken) busy = busy || (std::abs(p.x - x) < 45 && std::abs(p.y - y) < 45);
+            if (busy) continue;
+            taken.push_back(ccp(x, y));
+            level += fmt::format("1,{},2,{:.2f},3,{:.2f},4,{},5,{},6,{:.1f},32,{:.3f},21,{},22,{},121,1,57,{}.{};",
+                m_sources[i].id, x, y, m_items[i].fx ? 1 : 0, m_items[i].fy ? 1 : 0,
+                m_sources[i].rot, m_sources[i].scale, 650, 650, GROUP, group + count % groups);
+            count++;
+        }
+        // glow behind every real object, in a colour the fakes never use; shown for 2 seconds
+        float chunk = std::max(300.f, (x2 - x1 + 1) / 29.f);
+        for (auto const& it : m_items) {
+            float size = it.kind == Portal ? 66.f : it.kind == Saw ? 58.f : 40.f;
+            for (float turn : {0.f, 45.f})
+                level += fmt::format("1,{},2,{:.2f},3,{:.2f},6,{},128,{:.3f},129,{:.3f},21,660,24,-1,121,1,57,{}.{};",
+                    PIXEL, it.x, it.y, turn, size / 30.f, size / 30.f, GROUP, group + groups + int((it.x - x1) / chunk));
+        }
 
         auto effects = editor->m_levelSettings->m_effectManager;
-        for (int s = 0; s < sets; s++) {
-            if (auto action = effects->getColorAction(650 + s)) {
-                action->m_color = rgb(colorOf(m_index, s));
-                action->m_fromColor = rgb(colorOf(m_index, s));
+        auto setColor = [&](int channel, unsigned c, float opacity, bool blend) {
+            if (auto action = effects->getColorAction(channel)) {
+                action->m_color = rgb(c);
+                action->m_fromColor = rgb(c);
+                action->m_blending = blend;
+                action->m_currentOpacity = opacity;
+                action->m_fromOpacity = opacity;
+                action->m_toOpacity = opacity;
             }
-            level += fmt::format("1,1007,2,0,3,{},10,0,35,0.5,51,{},57,{};", 700 + s * 30, group + s, GROUP);
+        };
+        setColor(650, colorOf(m_index, 0), 1.f, false);
+        setColor(660, 0x40ff90, .5f, true); // real ones glow green
+
+        for (int g = 0; g < groups; g++)
+            level += fmt::format("1,1007,2,0,3,{},10,0,35,0.6,51,{},57,{};", 700 + g * 30, group + g, GROUP);
+        // 2 seconds at normal speed is about 620 units
+        for (int c = 0; c <= int((x2 - x1) / chunk); c++) {
+            float on = std::max(1.f, x1 + c * chunk - 400);
+            int g = group + groups + c;
+            auto alpha = [&](float x, int y, int opacity, float time) {
+                level += fmt::format("1,1007,2,{:.0f},3,{},10,{},35,{},51,{},57,{};", x, y, time, opacity, g, GROUP);
+            };
+            alpha(0, 1200, 0, 0.f);
+            alpha(on, 1230, 1, 0.f);
+            alpha(on + 620, 1260, 0, 0.3f);
         }
         int step = 0;
-        for (float x = std::max(30.f, x1 - 200); x <= x2 && step < 1000; x += 120, step++) {
-            for (int s = 0; s < sets; s++) {
-                unsigned c = colorOf(m_index, (step + s) % 3);
-                level += fmt::format("1,899,2,{:.0f},3,{},7,{},8,{},9,{},10,0.4,23,{},57,{};",
-                    x, 760 + s * 30, (c >> 16) & 255, (c >> 8) & 255, c & 255, 650 + s, GROUP);
-                if (twins)
-                    level += fmt::format("1,1007,2,{:.0f},3,{},10,0.3,35,{},51,{},57,{};",
-                        x + 3, 820 + s * 30, (step + s) % 2 ? 0.15f : 0.75f, group + s, GROUP);
+        for (float x = std::max(30.f, x1 - 300); x <= x2 && step < 600; x += 150, step++) {
+            for (int g = 0; g < groups; g++) {
+                // every swarm goes its own way and comes back on the next step
+                int dx = (g % 3 - 1) * 30, dy = g < 3 ? 30 : -30;
+                if (step % 2) { dx = -dx; dy = -dy; }
+                level += fmt::format("1,901,2,{:.0f},3,{},28,{},29,{},10,0.5,30,1,85,2,51,{},57,{};",
+                    x + g * 6, 900 + g * 30, dx, dy, group + g, GROUP);
             }
+            unsigned c = colorOf(m_index, step % 2 ? 2 : 0);
+            level += fmt::format("1,899,2,{:.0f},3,1100,7,{},8,{},9,{},10,0.4,23,650,57,{};",
+                x, (c >> 16) & 255, (c >> 8) & 255, c & 255, GROUP);
         }
         auto created = editor->createObjectsFromString(level, true, true);
         if (!created || !created->count()) return status("Объекты не создались");

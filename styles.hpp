@@ -158,18 +158,22 @@ inline void themedBackground(std::vector<Rect>& out, bool sea, float left, float
         } else {
             // floating outlined shapes (part 4: swayed and blinked by triggers)
             size_t first = out.size();
-            for (int k = 0; k < 7; k++) {
-                float px = x - 65 + ((n * 47 + k * 59) % 135), py = low + 25 + ((n * 31 + k * 73) % int(tall - 50));
-                float r = 7.f + (n + k * 3) % 4 * 3;
-                Painter g{out, px, py, ((n + k) % 4) * 15.f, r, -3, -18};
-                int color = k % 3 == 0 ? 2 : 0;
-                switch ((n + k) % 4) {
-                case 0: g.path({-1,-1,1,-1,1,1,-1,1,-1,-1}, color, .2f); g.dot(0, 0, .25f, 1); break;
-                case 1: g.path({-1,-.8f,1,-.8f,0,1,-1,-.8f}, color, .2f); break;
-                case 2: g.arc(0, 0, 1, 1, color, 0, 360, 8); break;
-                default: g.rect(0, 0, 1.3f, 1.3f, 4, 45); g.line(-.4f, 0, .4f, 0, 1, .16f); break;
+            // a tidy grid of neon tiles with gaps, like a puzzle wall
+            int rows = std::min(5, int((tall - 30) / 50));
+            for (int col = 0; col < 3; col++) for (int row = 0; row < rows; row++) {
+                int mixv = n * 7 + col * 3 + row * 5;
+                if (mixv % 5 > 1) continue;
+                Painter g{out, x - 50 + col * 50.f, low + 30 + row * 50.f, 0, 17, -3, -18};
+                int color = mixv % 2 ? 2 : 0;
+                g.rect(0, 0, 2, 2, 4); g.order = -17;
+                g.path({-1,-1,1,-1,1,1,-1,1,-1,-1}, color, .16f);
+                switch ((mixv / 5 + col) % 4) {
+                case 0: g.line(-.5f, -.5f, .5f, .5f, 1, .18f); break;
+                case 1: g.path({-.5f,-.4f,.5f,-.4f,0,.5f,-.5f,-.4f}, 1, .12f); break;
+                case 2: g.rect(0, 0, .7f, .7f, color); g.dot(0, 0, .14f, 1); break;
+                default: g.line(0, .55f, 0, -.15f, 1, .2f); g.dot(0, -.55f, .12f, 1); break;
                 }
-                g.layer = -3; g.order = -19; g.dot(0, 0, 1.2f, 6);
+                g.order = -19; g.rect(0, 0, 2.6f, 2.6f, 6);
             }
             for (size_t i = first; i < out.size(); i++) out[i].part = 4;
         }
