@@ -156,7 +156,8 @@ inline void themedBackground(std::vector<Rect>& out, bool sea, float left, float
                 out.push_back({fx + 8, low + 30 + (k * 37 + n * 17) % 50, 4, 4, 45, 1, -3, -8});
             }
         } else {
-            // floating outlined shapes
+            // floating outlined shapes (part 4: swayed and blinked by triggers)
+            size_t first = out.size();
             for (int k = 0; k < 7; k++) {
                 float px = x - 65 + ((n * 47 + k * 59) % 135), py = low + 25 + ((n * 31 + k * 73) % int(tall - 50));
                 float r = 7.f + (n + k * 3) % 4 * 3;
@@ -170,6 +171,7 @@ inline void themedBackground(std::vector<Rect>& out, bool sea, float left, float
                 }
                 g.layer = -3; g.order = -19; g.dot(0, 0, 1.2f, 6);
             }
+            for (size_t i = first; i < out.size(); i++) out[i].part = 4;
         }
     }
 }

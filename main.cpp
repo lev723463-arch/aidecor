@@ -197,10 +197,10 @@ class DecorPopup : public geode::Popup {
         bool intro = m_intro >= 0;
         float trigger = 0;
         int group = 9100;
-        if (intro) {
+        if (intro || m_index == 6) {
             trigger = std::max(30.f, m_items.empty() ? m_center.x : m_items[0].x);
             for (auto obj : CCArrayExt<GameObject*>(editor->m_objects))
-                while (inGroup(obj, group) || inGroup(obj, group + 1) || inGroup(obj, group + 2)) group += 3;
+                while (inGroup(obj, group) || inGroup(obj, group + 1) || inGroup(obj, group + 2) || inGroup(obj, group + 3)) group += 4;
         }
         // part 1 comes from the left, part 2 from the right, part 3 from above
         for (auto const& r : shapes) {
@@ -232,6 +232,20 @@ class DecorPopup : public geode::Popup {
             move(trigger + 800, row, -dx, -dy); // slide out
             alpha(trigger + 1010, row + 30, 0);
         }
+        // limbo confusion: shapes sway and fade, the screen shakes now and then
+        if (!intro && m_index == 6) {
+            int n = 0;
+            for (float x = x1; x <= x2 && n < 1000; x += 160, n++) {
+                int g = group + 3, dir = n % 2 ? -1 : 1;
+                level += fmt::format("1,901,2,{:.0f},3,600,28,{},29,{},10,0.45,30,1,85,2,51,{},57,{};",
+                    x, dir * 45, dir * 25, g, GROUP);
+                level += fmt::format("1,1007,2,{:.0f},3,630,10,0.4,35,{},51,{},57,{};",
+                    x + 5, n % 2 ? 1.f : 0.35f, g, GROUP);
+                if (n % 3 == 2)
+                    level += fmt::format("1,1520,2,{:.0f},3,660,10,0.35,75,3,84,0.03,57,{};", x + 10, GROUP);
+            }
+        }
+
         // colour triggers: the colours shift while the player moves forward
         int step = 0;
         for (float x = x1 + 120; m_index != 9 && x <= x2 && step < 2000; x += 150, step++) { // the sea stays blue
@@ -258,6 +272,53 @@ class DecorPopup : public geode::Popup {
         auto created = editor->createObjectsFromString(level, true, true);
         if (!created || !created->count()) return status("Объекты не создались");
         status(fmt::format("Применено: {}", STYLES[m_index].name));
+    }
+
+    // Fakes: real-looking copies of the selection that never collide, see-through and colour-shifting.
+    // With the Limbo style there are two sets that blink in turns.
+    void fakes() {
+        auto editor = m_ui->m_editorLayer;
+        int group = 9100;
+        for (auto obj : CCArrayExt<GameObject*>(editor->m_objects))
+            while (inGroup(obj, group) || inGroup(obj, group + 1) || inGroup(obj, group + 2) || inGroup(obj, group + 3)) group += 4;
+        bool twins = m_index == 6;
+        int sets = twins ? 2 : 1, count = 0;
+        std::string level;
+        float x1 = 1e9f, x2 = -1e9f;
+        for (size_t i = 0; i < m_items.size(); i++) {
+            auto const& it = m_items[i];
+            if (it.kind != Block && it.kind != Spike && it.kind != Slope && it.kind != Saw) continue;
+            x1 = std::min(x1, it.x); x2 = std::max(x2, it.x);
+            for (int s = 0; s < sets; s++, count++) {
+                level += fmt::format("1,{},2,{:.2f},3,{:.2f},4,{},5,{},6,{:.1f},32,{:.3f},21,{},22,{},121,1,57,{}.{};",
+                    m_sources[i].id, it.x + s * 15.f, it.y + 90.f + s * 90.f, it.fx ? 1 : 0, (it.fy != (s == 1)) ? 1 : 0,
+                    m_sources[i].rot, m_sources[i].scale, 650 + s, 650 + s, GROUP, group + s);
+            }
+        }
+        if (!count) return status("Выдели блоки, шипы, скаты или пилы");
+
+        auto effects = editor->m_levelSettings->m_effectManager;
+        for (int s = 0; s < sets; s++) {
+            if (auto action = effects->getColorAction(650 + s)) {
+                action->m_color = rgb(colorOf(m_index, s));
+                action->m_fromColor = rgb(colorOf(m_index, s));
+            }
+            level += fmt::format("1,1007,2,0,3,{},10,0,35,0.5,51,{},57,{};", 700 + s * 30, group + s, GROUP);
+        }
+        int step = 0;
+        for (float x = std::max(30.f, x1 - 200); x <= x2 && step < 1000; x += 120, step++) {
+            for (int s = 0; s < sets; s++) {
+                unsigned c = colorOf(m_index, (step + s) % 3);
+                level += fmt::format("1,899,2,{:.0f},3,{},7,{},8,{},9,{},10,0.4,23,{},57,{};",
+                    x, 760 + s * 30, (c >> 16) & 255, (c >> 8) & 255, c & 255, 650 + s, GROUP);
+                if (twins)
+                    level += fmt::format("1,1007,2,{:.0f},3,{},10,0.3,35,{},51,{},57,{};",
+                        x + 3, 820 + s * 30, (step + s) % 2 ? 0.15f : 0.75f, group + s, GROUP);
+            }
+        }
+        auto created = editor->createObjectsFromString(level, true, true);
+        if (!created || !created->count()) return status("Объекты не создались");
+        status(fmt::format("Фейков добавлено: {}", count));
     }
 
     void clearDeco() {
@@ -301,6 +362,7 @@ class DecorPopup : public geode::Popup {
         m_grid->setContentSize(m_mainLayer->getContentSize());
         m_mainLayer->addChild(m_grid);
 
+        button("Фейки", {366.f, 282.f}, [this] { fakes(); }, 62.f);
         button("<", {34.f, 20.f}, [this] { showPage(m_page - 1); }, 30.f);
         button("Применить", {104.f, 20.f}, [this] { apply(); }, 96.f);
         button("Стили / Заставки", {210.f, 20.f}, [this] { m_introTab = !m_introTab; showPage(0); }, 104.f);
