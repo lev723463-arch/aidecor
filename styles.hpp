@@ -16,7 +16,7 @@ inline Style const STYLES[] = {
  {"Чёрная дыра TON 618",0xffaa33,0xfff0c0,0x221133,Line,Star,Orbit,Star}, {"Кровавый",0x8a0f1e,0xe0243a,0x3a040a,Frame,Drop,Drop,Flame},
  {"Весёлый",0x55caff,0xffffff,0xffd23a,Smile,Smile,Cloud,Rays}, {"Безумное время",0xff2bd6,0x2bf0ff,0xfff02b,Bulbs,Star,Rays,Garland},
  {"Безумие 2",0x36cfff,0xffffff,0x6a3cff,Bolt,Bolt,Bolt,Cross}, {"Безумие 3",0xff4f4f,0x4fff7a,0x4f9bff,Ring,Ring,Wave,Orbit},
- {"Лимбо",0xa23cff,0xf0d8ff,0x3a44f0,Line,Line,Halo,Line}, {"Джунгли",0x2f9e48,0x8fe05a,0xfff27a,Leaf,Leaf,Leaf,Bulbs},
+ {"Лимбо 1",0xa23cff,0xf0d8ff,0x3a44f0,Line,Line,Halo,Line}, {"Джунгли",0x2f9e48,0x8fe05a,0xfff27a,Leaf,Leaf,Leaf,Bulbs},
  {"Под водой",0x18b6dd,0xbff4ff,0xff7a9c,Flower,Bubble,Rays,Bubble}, {"Приливная волна",0x1c8cff,0xd8fbff,0x1040b8,Wave,Bubble,Wave,Drop},
  {"Неон",0xff42b8,0x42f5ff,0x7a2bff,Frame,Frame,Grid,Star}, {"Лава",0xff6a1f,0xffc22b,0x4a1205,Crack,Flame,Flame,Drop},
  {"Лёд",0x9beaff,0xffffff,0x4a8fd0,Icicle,Icicle,Flake,Crystal}, {"Киберпанк",0xc94cff,0x2bffd5,0xfff02b,Sign,Line,Sign,Glitch},
@@ -38,8 +38,11 @@ inline Style const STYLES[] = {
  {"Сны",0xb5a5ff,0xffd8f0,0xfff2a0,Halo,Star,Cloud,Star}, {"Чёрно-белый",0xffffff,0x888888,0x111111,Grid,Frame,Hex,Cross},
  {"Водопад",0x53caff,0xe0f8ff,0x2a7ac0,Icicle,Drop,Icicle,Wave}, {"Пчелиный",0xffc928,0xfff0a0,0x3a2a08,Hex,Drop,Hex,Flower},
  {"Космический ужас",0x9964ca,0x6aff6a,0x1a0a2a,Eye,Horns,Eye,Planet}, {"Праздничный",0xff4fa0,0x4affb0,0xffe14a,Garland,Bulbs,Garland,Star},
+ {"Лимбо 2",0x1e8cff,0xd8fbff,0x20e0e0,Line,Line,Halo,Line},
+ {"Лимбо 3",0xff2a2a,0xfff0d0,0xff8a1e,Line,Line,Halo,Line},
 };
-inline constexpr int STYLE_COUNT = 50;
+inline bool isLimbo(int i) { return i == 6 || i == 50 || i == 51; }
+inline constexpr int STYLE_COUNT = 52;
 static_assert(sizeof(STYLES) / sizeof(STYLES[0]) == STYLE_COUNT);
 
 // Draws shapes inside a box of half-size s around (cx, cy), rotated with the object.
@@ -125,18 +128,50 @@ inline unsigned colorOf(int style, int k) {
     if (k == 4) return mix(s.a, 0x05050c, .45f);
     if (style == 9) return 0x03103a; // deep sea
     if (style == 6) return 0x0e0426; // violet night
+    if (style == 50) return 0x031030;
+    if (style == 51) return 0x1e0404;
     if (style == 2) return 0x2a8fe0; // blue sky for the cheerful style
     return mix(s.c, 0x05050c, .82f);
 }
 
 // Own compositions in the mood of the two levels: deep-sea foam, and neon squares.
+// One Limbo piece; real objects and decoys use the very same drawing.
+inline void limboPiece(std::vector<Rect>& out, float x, float y, float rot, int type, int v, int layer) {
+    Painter p{out, x, y, rot, 15, layer};
+    int c = v % 3 == 0 ? 2 : 0;
+    switch (type) {
+    case 0: // tile
+        p.rect(0, 0, 2, 2, 3); p.order = 1;
+        p.path({-.9f,-.9f,.9f,-.9f,.9f,.9f,-.9f,.9f,-.9f,-.9f}, c, .18f); p.order = 2;
+        switch (v % 5) {
+        case 0: p.line(-.5f,-.5f,.5f,.5f, 1, .16f); break;
+        case 1: p.line(-.5f,-.5f,.5f,.5f, 1, .14f); p.line(-.5f,.5f,.5f,-.5f, 1, .14f); break;
+        case 2: p.rect(0,0,.7f,.7f, c); p.dot(0,0,.14f, 1); break;
+        case 3: p.line(0,.55f,0,-.15f, 1, .2f); p.dot(0,-.55f,.12f, 1); break;
+        default: p.path({-.4f,.25f,0,.55f,.4f,.25f,0,-.1f,0,-.25f}, 1, .14f); p.dot(0,-.55f,.11f, 1); break;
+        }
+        break;
+    case 1: // spike
+        for (int r = 0; r < 5; r++) p.rect(0, -.75f + r * .38f, 1.7f - r * .36f, .39f, 3);
+        p.order = 2; p.path({-.95f,-.95f,0,.95f,.95f,-.95f,-.95f,-.95f}, c, .18f); p.dot(0, -.3f, .12f, 1); break;
+    case 2: // ring
+        p.arc(0,0,.8f,.8f, c, 0, 360, 10); p.order = 2; p.arc(0,0,.42f,.42f, 1, 0, 360, 8); p.dot(0,0,.18f, c); break;
+    case 3: // gear
+        for (int k = 0; k < 4; k++) p.rect(0,0,2,.3f, c, k * 45.f);
+        p.order = 1; p.dot(0,0,.62f, 3); p.order = 2; p.arc(0,0,.55f,.55f, c, 0, 360, 8); p.dot(0,0,.2f, 1); break;
+    default: // shards
+        p.path({-.8f,-.2f,-.1f,.8f,.1f,-.1f,-.8f,-.2f}, c, .15f); p.path({.1f,-.8f,.8f,-.3f,.2f,-.1f,.1f,-.8f}, 1, .12f); break;
+    }
+}
 inline void themedBackground(std::vector<Rect>& out, bool sea, float left, float low, float high, int columns) {
     float tall = high - low;
     for (int n = 0; n < columns; n++) {
         float x = left + n * 150 + 75;
         out.push_back({x, (low + high) / 2, 151, tall, 0, 5, -3, -40});
-        out.push_back({x - 40, (low + high) / 2, 34, tall, 0, 6, -3, -30}); // light column
-        out.push_back({x - 40, (low + high) / 2, 8, tall, 0, 6, -3, -29});
+        if (sea) {
+            out.push_back({x - 40, (low + high) / 2, 34, tall, 0, 6, -3, -30}); // light column
+            out.push_back({x - 40, (low + high) / 2, 8, tall, 0, 6, -3, -29});
+        }
         if (sea) {
             // flower gears
             for (int f = 0; f < 2; f++) {
@@ -156,26 +191,26 @@ inline void themedBackground(std::vector<Rect>& out, bool sea, float left, float
                 out.push_back({fx + 8, low + 30 + (k * 37 + n * 17) % 50, 4, 4, 45, 1, -3, -8});
             }
         } else {
-            // floating outlined shapes (part 4: swayed and blinked by triggers)
-            size_t first = out.size();
-            // a tidy grid of neon tiles with gaps, like a puzzle wall
-            int rows = std::min(5, int((tall - 30) / 50));
-            for (int col = 0; col < 3; col++) for (int row = 0; row < rows; row++) {
-                int mixv = n * 7 + col * 3 + row * 5;
-                if (mixv % 5 > 1) continue;
-                Painter g{out, x - 50 + col * 50.f, low + 30 + row * 50.f, 0, 17, -3, -18};
-                int color = mixv % 2 ? 2 : 0;
-                g.rect(0, 0, 2, 2, 4); g.order = -17;
-                g.path({-1,-1,1,-1,1,1,-1,1,-1,-1}, color, .16f);
-                switch ((mixv / 5 + col) % 4) {
-                case 0: g.line(-.5f, -.5f, .5f, .5f, 1, .18f); break;
-                case 1: g.path({-.5f,-.4f,.5f,-.4f,0,.5f,-.5f,-.4f}, 1, .12f); break;
-                case 2: g.rect(0, 0, .7f, .7f, color); g.dot(0, 0, .14f, 1); break;
-                default: g.line(0, .55f, 0, -.15f, 1, .2f); g.dot(0, -.55f, .12f, 1); break;
+            // almost every cell is filled, so the real path hides in the crowd
+            for (int col = 0; col < 5; col++) for (int row = 0; low + 15 + row * 32 < high; row++) {
+                int h = (n * 131 + col * 57 + row * 29 + col * row * 13) % 97;
+                if (h % 23 == 0) continue;
+                float px = x - 75 + 15 + col * 30.f, py = low + 15 + row * 32.f;
+                int type = h % 11 < 5 ? 0 : 1 + h % 4;
+                size_t first = out.size();
+                limboPiece(out, px, py, type == 1 || type == 4 ? (h % 4) * 90.f : 0, type, h, -1);
+                if (h % 3 == 0) { // small piece in the gap
+                    Painter tiny{out, px + 15, py + 16, float(h % 8) * 45, 7, -1, 4};
+                    tiny.path({-1,-.8f,1,-.8f,0,1,-1,-.8f}, h % 2 ? 0 : 1, .3f);
                 }
-                g.order = -19; g.rect(0, 0, 2.6f, 2.6f, 6);
+                for (size_t i = first; i < out.size(); i++) out[i].part = 4 + h % 2;
+                if (h % 4 == 0) {
+                    Painter big{out, px, py, 0, 21, -1, 5};
+                    first = out.size();
+                    big.path({-1,-1,1,-1,1,1,-1,1,-1,-1}, 1, .14f);
+                    for (size_t i = first; i < out.size(); i++) out[i].part = 6;
+                }
             }
-            for (size_t i = first; i < out.size(); i++) out[i].part = 4;
         }
     }
 }
@@ -210,8 +245,10 @@ inline std::vector<Rect> generate(std::vector<Item> const& items, int index) {
     }
     // background: dark backdrop, light streaks, scenery
     float left = x1 - 150, right = x2 + 150, low = std::max(0.f, y1 - 90), high = y2 + 180;
+    // Limbo fills everything from the ground up, so no empty area gives the path away
+    if (isLimbo(index)) { low = 0; high = std::max(y2 + 210, 330.f); }
     int columns = int((right - left) / 150) + 1;
-    bool sea = index == 9, limbo = index == 6;
+    bool sea = index == 9, limbo = isLimbo(index);
     if (sea || limbo) themedBackground(out, sea, left, low, high, columns);
     for (int n = 0; !sea && !limbo && n < columns; n++) {
         float x = left + n * 150 + 75, tall = high - low;
@@ -259,6 +296,11 @@ inline std::vector<Rect> generate(std::vector<Item> const& items, int index) {
         });
     };
     for (auto const& i : items) {
+        int look = int(std::abs(i.x) / 30) * 7 + int(std::abs(i.y) / 30) * 3;
+        if (limbo && (i.kind == Block || i.kind == Spike)) {
+            limboPiece(out, i.x, i.y, i.rot, i.kind == Spike, look, 5);
+            continue;
+        }
         if (i.kind == Block) {
             Painter p{out, i.x, i.y, i.rot, 15, 5};
             p.rect(0, 0, 2, 2, 3);
@@ -348,6 +390,19 @@ inline std::vector<Rect> generate(std::vector<Item> const& items, int index) {
             if (i.kind == Saw) {
                 for (int k = 0; k < 6; k++) p.rect(0, 0, 2.3f, .16f, 4, k * 30.f);
                 p.order = 2; p.layer = 5; p.s = r * .5f; p.shape(st.spike);
+            }
+        }
+    }
+    if (limbo) { // copies of the real floor at other heights, drawn exactly the same way
+        for (float shift : {0.f, -96.f, 96.f, 192.f}) { // 0 continues the real row past its ends
+            float y = y1 + shift;
+            if (y < 15) y = y1 + 288 - shift; // no room below the ground: go higher
+            for (float x = x1 - 60; x <= x2 + 61; x += 30) {
+                int look = int(std::abs(x) / 30) * 7 + int(std::abs(y) / 30) * 3;
+                if (!std::any_of(items.begin(), items.end(), [&](Item const& i) {
+                        return std::abs(i.x - x) < 24 && std::abs(i.y - y) < 24;
+                    }))
+                    limboPiece(out, x, y, 0, 0, look, 5);
             }
         }
     }

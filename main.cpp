@@ -2,6 +2,7 @@
 #include <Geode/modify/EditorUI.hpp>
 #include <Geode/modify/PlayLayer.hpp>
 #include "styles.hpp"
+#include <array>
 #include <string>
 
 using namespace geode::prelude;
@@ -93,7 +94,8 @@ class DecorPopup : public geode::Popup {
         m_page = (page + pages) % pages;
         m_grid->removeAllChildren();
         for (int i = 0; i < 12 && m_page * 12 + i < count; i++) {
-            int n = m_page * 12 + i;
+            int at = m_page * 12 + i;
+            int n = m_introTab || at <= 6 ? at : at <= 8 ? at + 43 : at - 2;
             button(m_introTab ? INTROS[n].title : STYLES[n].name, {80.f + (i % 3) * 130.f, 122.f - (i / 3) * 25.f},
                 [this, n] {
                     m_intro = m_introTab ? n : -1;
@@ -197,10 +199,17 @@ class DecorPopup : public geode::Popup {
         bool intro = m_intro >= 0;
         float trigger = 0;
         int group = 9100;
-        if (intro || m_index == 6) {
+        bool limbo = !intro && isLimbo(m_index);
+        if (intro || limbo) {
             trigger = std::max(30.f, m_items.empty() ? m_center.x : m_items[0].x);
-            for (auto obj : CCArrayExt<GameObject*>(editor->m_objects))
-                while (inGroup(obj, group) || inGroup(obj, group + 1) || inGroup(obj, group + 2) || inGroup(obj, group + 3)) group += 4;
+            // find 36 free group numbers
+            auto taken = [&](int first) {
+                for (auto obj : CCArrayExt<GameObject*>(editor->m_objects))
+                    for (int g = first; g < first + 36; g++)
+                        if (inGroup(obj, g)) return true;
+                return false;
+            };
+            while (group < 9900 && taken(group)) group += 36;
         }
         // part 1 comes from the left, part 2 from the right, part 3 from above
         for (auto const& r : shapes) {
@@ -232,17 +241,50 @@ class DecorPopup : public geode::Popup {
             move(trigger + 800, row, -dx, -dy); // slide out
             alpha(trigger + 1010, row + 30, 0);
         }
-        // limbo confusion: shapes sway and fade, the screen shakes now and then
-        if (!intro && m_index == 6) {
+        // limbo: decoys twitch and swell on the beat, the right path lights up for 1 second
+        if (limbo) {
+            float bpm = Mod::get()->getSettingValue<int64_t>("bpm");
+            float beat = 311.58f * 60.f / std::clamp(bpm, 40.f, 300.f);
             int n = 0;
-            for (float x = x1; x <= x2 && n < 1000; x += 160, n++) {
-                int g = group + 3, dir = n % 2 ? -1 : 1;
-                level += fmt::format("1,901,2,{:.0f},3,600,28,{},29,{},10,0.45,30,1,85,2,51,{},57,{};",
-                    x, dir * 45, dir * 25, g, GROUP);
-                level += fmt::format("1,1007,2,{:.0f},3,630,10,0.4,35,{},51,{},57,{};",
-                    x + 5, n % 2 ? 1.f : 0.35f, g, GROUP);
-                if (n % 3 == 2)
-                    level += fmt::format("1,1520,2,{:.0f},3,660,10,0.35,75,3,84,0.03,57,{};", x + 10, GROUP);
+            for (float x = std::max(30.f, x1 - 300); x <= x2 && n < 1500; x += beat, n++) {
+                for (int g = 0; g < 2; g++) {
+                    int dx = (g ? -1 : 1) * (n % 2 ? 7 : -7), dy = n % 4 < 2 ? 6 : -6;
+                    for (int back = 0; back < 2; back++)
+                        level += fmt::format("1,901,2,{:.1f},3,{},28,{},29,{},10,{},51,{},57,{};",
+                            x + back * 20, 600 + g * 60 + back * 30, back ? -dx : dx, back ? -dy : dy,
+                            back ? 0.12f : 0.04f, group + 3 + g, GROUP);
+                }
+                level += fmt::format("1,1007,2,{:.1f},3,720,10,0,35,1,51,{},57,{};", x, group + 5, GROUP);
+                level += fmt::format("1,1007,2,{:.1f},3,750,10,0.2,35,0,51,{},57,{};", x + 20, group + 5, GROUP);
+                if (n % 4 == 3)
+                    level += fmt::format("1,1520,2,{:.1f},3,780,10,0.25,75,2,84,0.03,57,{};", x, GROUP);
+            }
+            level += fmt::format("1,1007,2,0,3,810,10,0,35,0,51,{},57,{};", group + 5, GROUP);
+
+            unsigned right = m_index == 6 ? 0x30ff60 : m_index == 50 ? 0xff2020 : 0xffe620;
+            setColor(670, right);
+            if (auto action = effects->getColorAction(670)) { // soft highlight, not a lamp
+                action->m_currentOpacity = .45f;
+                action->m_fromOpacity = .45f;
+                action->m_toOpacity = .45f;
+            }
+            float chunk = std::max(300.f, (x2 - x1 + 1) / 29.f);
+            for (auto const& it : m_items) {
+                int g = group + 6 + int((it.x - x1) / chunk);
+                // frame and tint drawn over the real object
+                for (auto [ox, oy, w, h] : std::initializer_list<std::array<float, 4>>{{0.f, 13.5f, 30.f, 3.f}, {0.f, -13.5f, 30.f, 3.f},
+                                            {13.5f, 0.f, 3.f, 30.f}, {-13.5f, 0.f, 3.f, 30.f}, {0.f, 0.f, 14.f, 14.f}})
+                    level += fmt::format("1,{},2,{:.2f},3,{:.2f},128,{:.3f},129,{:.3f},21,670,24,9,121,1,57,{}.{};",
+                        PIXEL, it.x + ox, it.y + oy, w / 30.f, h / 30.f, GROUP, g);
+            }
+            for (int c = 0; c <= int((x2 - x1) / chunk); c++) {
+                float on = std::max(1.f, x1 + c * chunk - 400);
+                auto alpha = [&](float x, int y, int opacity, float time) {
+                    level += fmt::format("1,1007,2,{:.0f},3,{},10,{},35,{},51,{},57,{};", x, y, time, opacity, group + 6 + c, GROUP);
+                };
+                alpha(0, 1200, 0, 0.f);
+                alpha(on, 1230, 1, 0.f);
+                alpha(on + 311, 1260, 0, 0.15f);
             }
         }
 
@@ -252,12 +294,12 @@ class DecorPopup : public geode::Popup {
             for (int k : {0, 1, 4, 6, 7}) {
                 unsigned c = k == 4 ? mix(colorOf(m_index, (step + 1) % 3), 0x05050c, .45f)
                                     : colorOf(m_index, (step + 1 + (k >= 6 ? 0 : k)) % 3);
-                // limbo swings between purple and blue
-                if (m_index == 6 && k < 6) {
+                // limbo swings between its two colours
+                if (isLimbo(m_index) && k < 6) {
                     bool blue = step % 2 == 0;
-                    c = k == 1 ? colorOf(6, 1) : k == 0 ? colorOf(6, blue ? 2 : 0) : mix(colorOf(6, blue ? 2 : 0), 0x05050c, .45f);
+                    c = k == 1 ? colorOf(m_index, 1) : k == 0 ? colorOf(m_index, blue ? 2 : 0) : mix(colorOf(m_index, blue ? 2 : 0), 0x05050c, .45f);
                 }
-                if (m_index == 6 && k >= 6) c = colorOf(6, step % 2 == 0 ? 2 : 0);
+                if (isLimbo(m_index) && k >= 6) c = colorOf(m_index, step % 2 == 0 ? 2 : 0);
                 // colour triggers must repeat opacity and blending, or the glow turns solid
                 auto glow = k == 6 ? ",17,1,35,0.18" : k == 7 ? ",17,1,35,0.45" : "";
                 level += fmt::format("1,899,2,{:.0f},3,{},7,{},8,{},9,{},10,0.6,23,{},57,{}{};",
@@ -328,7 +370,7 @@ class DecorPopup : public geode::Popup {
                 m_sources[i].rot, m_sources[i].scale, 650, 650, GROUP, group + count % groups);
             count++;
         }
-        // glow behind every real object, in a colour the fakes never use; shown for 2 seconds
+        // glow behind every real object, in a colour the fakes never use; shown for 1 second
         float chunk = std::max(300.f, (x2 - x1 + 1) / 29.f);
         for (auto const& it : m_items) {
             float size = it.kind == Portal ? 66.f : it.kind == Saw ? 58.f : 40.f;
@@ -353,7 +395,7 @@ class DecorPopup : public geode::Popup {
 
         for (int g = 0; g < groups; g++)
             level += fmt::format("1,1007,2,0,3,{},10,0,35,0.6,51,{},57,{};", 700 + g * 30, group + g, GROUP);
-        // 2 seconds at normal speed is about 620 units
+        // 1 second at normal speed is about 311 units
         for (int c = 0; c <= int((x2 - x1) / chunk); c++) {
             float on = std::max(1.f, x1 + c * chunk - 400);
             int g = group + groups + c;
@@ -362,7 +404,7 @@ class DecorPopup : public geode::Popup {
             };
             alpha(0, 1200, 0, 0.f);
             alpha(on, 1230, 1, 0.f);
-            alpha(on + 620, 1260, 0, 0.3f);
+            alpha(on + 311, 1260, 0, 0.15f);
         }
         int step = 0;
         for (float x = std::max(30.f, x1 - 300); x <= x2 && step < 600; x += 150, step++) {
