@@ -95,7 +95,7 @@ class DecorPopup : public geode::Popup {
         m_grid->removeAllChildren();
         for (int i = 0; i < 12 && m_page * 12 + i < count; i++) {
             int at = m_page * 12 + i;
-            int n = m_introTab || at <= 6 ? at : at <= 8 ? at + 43 : at - 2;
+            int n = m_introTab || at <= 6 ? at : at <= 8 ? at + 43 : at <= 11 ? at - 2 : at <= 13 ? at + 40 : at - 4;
             button(m_introTab ? INTROS[n].title : STYLES[n].name, {80.f + (i % 3) * 130.f, 122.f - (i / 3) * 25.f},
                 [this, n] {
                     m_intro = m_introTab ? n : -1;
@@ -110,7 +110,7 @@ class DecorPopup : public geode::Popup {
     void redraw() {
         m_preview->removeAllChildren();
         // the preview shows only the start of a long selection, so the menu stays fast
-        auto part = std::vector<Item>(m_items.begin(), m_items.begin() + std::min<size_t>(m_items.size(), 60));
+        auto part = std::vector<Item>(m_items.begin(), m_items.begin() + std::min<size_t>(m_items.size(), 25));
         auto shapes = build(part);
         if (shapes.empty()) return status("Сначала выдели объекты");
         if (m_intro < 0) status(fmt::format("{} / {}: {}", m_index + 1, STYLE_COUNT, STYLES[m_index].name));
@@ -288,9 +288,35 @@ class DecorPopup : public geode::Popup {
             }
         }
 
+        // screen effects: soft flicker, breathing glow, shake; at most one flash per ~1.7 s
+        if (!intro && !limbo && Mod::get()->getSettingValue<bool>("effects")) {
+            float bpm = Mod::get()->getSettingValue<int64_t>("bpm");
+            float beat = 311.58f * 60.f / std::clamp(bpm, 40.f, 180.f);
+            bool storm = m_index == 15 || m_index == 4, heart = m_index == 1 || m_index == 18;
+            bool quake = heart || m_index == 11 || m_index == 16;
+            auto paint = [&](float x, int y, int channel, unsigned c, float time, char const* extra) {
+                level += fmt::format("1,899,2,{:.1f},3,{},7,{},8,{},9,{},10,{},23,{}{},57,{};",
+                    x, y, (c >> 16) & 255, (c >> 8) & 255, c & 255, time, channel, extra, GROUP);
+            };
+            unsigned back = colorOf(m_index, 5), lit = mix(colorOf(m_index, storm ? 1 : 0), back, storm ? .45f : .65f);
+            int n = 0;
+            for (float x = std::max(30.f, x1); x <= x2 && n < 400; x += beat * 4, n++) {
+                paint(x, 1300, 1000, lit, .05f, "");
+                paint(x + 25, 1330, 1000, back, .5f, "");
+                if (heart) { // double heartbeat
+                    paint(x + beat, 1360, 1000, lit, .05f, "");
+                    paint(x + beat + 25, 1390, 1000, back, .35f, "");
+                }
+                paint(x + beat * 2, 1420, base + 7, colorOf(m_index, 0), .4f, ",17,1,35,0.75");
+                paint(x + beat * 3, 1450, base + 7, colorOf(m_index, 0), .4f, ",17,1,35,0.3");
+                if (quake && n % 2)
+                    level += fmt::format("1,1520,2,{:.1f},3,1480,10,0.3,75,2,84,0.03,57,{};", x, GROUP);
+            }
+        }
+
         // colour triggers: the colours shift while the player moves forward
         int step = 0;
-        for (float x = x1 + 120; m_index != 9 && x <= x2 && step < 2000; x += 150, step++) { // the sea stays blue
+        for (float x = x1 + 120; !isSea(m_index) && m_index != 1 && !(m_index >= 0 && isLimbo(m_index) && intro) && x <= x2 && step < 2000; x += 150, step++) { // the sea stays blue
             for (int k : {0, 1, 4, 6, 7}) {
                 unsigned c = k == 4 ? mix(colorOf(m_index, (step + 1) % 3), 0x05050c, .45f)
                                     : colorOf(m_index, (step + 1 + (k >= 6 ? 0 : k)) % 3);

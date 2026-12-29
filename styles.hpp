@@ -13,11 +13,11 @@ enum Shape { Frame, Drop, Smile, Bulbs, Bolt, Ring, Line, Leaf, Bubble, Wave, Cr
     Glyph, Flask, Cross, Hex, Eye, Garland, Planet, Cloud, Rays, Orbit, Anchor };
 struct Style { char const* name; unsigned a, b, c; Shape block, spike, sky, extra; };
 inline Style const STYLES[] = {
- {"Чёрная дыра TON 618",0xffaa33,0xfff0c0,0x221133,Line,Star,Orbit,Star}, {"Кровавый",0x8a0f1e,0xe0243a,0x3a040a,Frame,Drop,Drop,Flame},
+ {"Чёрная дыра TON 618",0xffaa33,0xfff0c0,0x221133,Line,Star,Orbit,Star}, {"Кровавый",0xa01420,0xff3a2a,0xff8a30,Frame,Drop,Drop,Flame},
  {"Весёлый",0x55caff,0xffffff,0xffd23a,Smile,Smile,Cloud,Rays}, {"Безумное время",0xff2bd6,0x2bf0ff,0xfff02b,Bulbs,Star,Rays,Garland},
  {"Безумие 2",0x36cfff,0xffffff,0x6a3cff,Bolt,Bolt,Bolt,Cross}, {"Безумие 3",0xff4f4f,0x4fff7a,0x4f9bff,Ring,Ring,Wave,Orbit},
  {"Лимбо 1",0xa23cff,0xf0d8ff,0x3a44f0,Line,Line,Halo,Line}, {"Джунгли",0x2f9e48,0x8fe05a,0xfff27a,Leaf,Leaf,Leaf,Bulbs},
- {"Под водой",0x18b6dd,0xbff4ff,0xff7a9c,Flower,Bubble,Rays,Bubble}, {"Приливная волна",0x1c8cff,0xd8fbff,0x1040b8,Wave,Bubble,Wave,Drop},
+ {"Под водой",0x18b6dd,0xbff4ff,0xff7a9c,Flower,Bubble,Rays,Bubble}, {"Тайдал: глубина",0x1c8cff,0xd8fbff,0x1040b8,Wave,Bubble,Wave,Drop},
  {"Неон",0xff42b8,0x42f5ff,0x7a2bff,Frame,Frame,Grid,Star}, {"Лава",0xff6a1f,0xffc22b,0x4a1205,Crack,Flame,Flame,Drop},
  {"Лёд",0x9beaff,0xffffff,0x4a8fd0,Icicle,Icicle,Flake,Crystal}, {"Киберпанк",0xc94cff,0x2bffd5,0xfff02b,Sign,Line,Sign,Glitch},
  {"Пустыня",0xe7b05d,0xfbe3a8,0xa86a2c,Sand,Sand,Sand,Orbit}, {"Гроза",0x829aff,0xfff58a,0x3a4266,Frame,Bolt,Cloud,Bolt},
@@ -40,9 +40,12 @@ inline Style const STYLES[] = {
  {"Космический ужас",0x9964ca,0x6aff6a,0x1a0a2a,Eye,Horns,Eye,Planet}, {"Праздничный",0xff4fa0,0x4affb0,0xffe14a,Garland,Bulbs,Garland,Star},
  {"Лимбо 2",0x1e8cff,0xd8fbff,0x20e0e0,Line,Line,Halo,Line},
  {"Лимбо 3",0xff2a2a,0xfff0d0,0xff8a1e,Line,Line,Halo,Line},
+ {"Тайдал: пляж",0x1677d8,0xffffff,0xffdf4a,Wave,Bubble,Wave,Drop},
+ {"Тайдал: закат",0x0f8f9a,0xfff6c0,0xffc11e,Wave,Bubble,Wave,Drop},
 };
+inline bool isSea(int i) { return i == 9 || i == 52 || i == 53; }
 inline bool isLimbo(int i) { return i == 6 || i == 50 || i == 51; }
-inline constexpr int STYLE_COUNT = 52;
+inline constexpr int STYLE_COUNT = 54;
 static_assert(sizeof(STYLES) / sizeof(STYLES[0]) == STYLE_COUNT);
 
 // Draws shapes inside a box of half-size s around (cx, cy), rotated with the object.
@@ -121,6 +124,10 @@ inline unsigned colorOf(int style, int k) {
     static constexpr unsigned banner[] = {0xffffff, 0x25d9d0, 0xffdd8a, 0x07102e, 0x6fd0ff, 0x0b6fb8};
     if (k >= 10) return banner[k - 10];
     auto const& s = STYLES[style];
+    if (style == 1 && k >= 3 && k <= 5) return k == 3 ? 0x060102 : k == 4 ? 0x33060a : 0x0c0203; // near black
+    if (style == 9 && k >= 3 && k <= 5) return k == 3 ? 0x06205a : k == 4 ? 0x0a3a90 : 0x03103a;
+    if (style == 52 && k >= 3 && k <= 5) return k == 3 ? 0xc8f2ff : k == 4 ? 0x43bdee : 0x8ee6ff; // bright day
+    if (style == 53 && k >= 3 && k <= 5) return k == 3 ? 0x1c5a66 : k == 4 ? 0xe8862a : 0xf6c24a; // golden evening
     if (k == 0 || k >= 6) return s.a;
     if (k == 1) return s.b;
     if (k == 2) return s.c;
@@ -137,30 +144,27 @@ inline unsigned colorOf(int style, int k) {
 // Own compositions in the mood of the two levels: deep-sea foam, and neon squares.
 // One Limbo piece; real objects and decoys use the very same drawing.
 inline void limboPiece(std::vector<Rect>& out, float x, float y, float rot, int type, int v, int layer) {
+    // few squares per piece: the editor and the game choke on thousands of tiny parts
     Painter p{out, x, y, rot, 15, layer};
     int c = v % 3 == 0 ? 2 : 0;
     switch (type) {
-    case 0: // tile
-        p.rect(0, 0, 2, 2, 3); p.order = 1;
-        p.path({-.9f,-.9f,.9f,-.9f,.9f,.9f,-.9f,.9f,-.9f,-.9f}, c, .18f); p.order = 2;
-        switch (v % 5) {
-        case 0: p.line(-.5f,-.5f,.5f,.5f, 1, .16f); break;
-        case 1: p.line(-.5f,-.5f,.5f,.5f, 1, .14f); p.line(-.5f,.5f,.5f,-.5f, 1, .14f); break;
-        case 2: p.rect(0,0,.7f,.7f, c); p.dot(0,0,.14f, 1); break;
-        case 3: p.line(0,.55f,0,-.15f, 1, .2f); p.dot(0,-.55f,.12f, 1); break;
-        default: p.path({-.4f,.25f,0,.55f,.4f,.25f,0,-.1f,0,-.25f}, 1, .14f); p.dot(0,-.55f,.11f, 1); break;
+    case 0: // tile: coloured square, dark middle, icon
+        p.rect(0, 0, 1.95f, 1.95f, c); p.order = 1; p.rect(0, 0, 1.6f, 1.6f, 3); p.order = 2;
+        switch (v % 4) {
+        case 0: p.line(-.5f,-.5f,.5f,.5f, 1, .18f); break;
+        case 1: p.line(-.5f,-.5f,.5f,.5f, 1, .16f); p.line(-.5f,.5f,.5f,-.5f, 1, .16f); break;
+        case 2: p.rect(0,0,.6f,.6f, 1); break;
+        default: p.rect(0,.2f,.22f,.7f, 1); p.rect(0,-.55f,.22f,.22f, 1); break;
         }
         break;
     case 1: // spike
-        for (int r = 0; r < 5; r++) p.rect(0, -.75f + r * .38f, 1.7f - r * .36f, .39f, 3);
-        p.order = 2; p.path({-.95f,-.95f,0,.95f,.95f,-.95f,-.95f,-.95f}, c, .18f); p.dot(0, -.3f, .12f, 1); break;
+        p.order = 2; p.path({-.9f,-.9f,0,.9f,.9f,-.9f,-.9f,-.9f}, c, .2f); p.rect(0, -.35f, .25f, .25f, 1); break;
     case 2: // ring
-        p.arc(0,0,.8f,.8f, c, 0, 360, 10); p.order = 2; p.arc(0,0,.42f,.42f, 1, 0, 360, 8); p.dot(0,0,.18f, c); break;
+        p.rect(0,0,1.25f,1.25f, c); p.rect(0,0,1.25f,1.25f, c, 45); p.order = 1; p.rect(0,0,.8f,.8f, 3, 22); p.order = 2; p.rect(0,0,.35f,.35f, 1, 45); break;
     case 3: // gear
-        for (int k = 0; k < 4; k++) p.rect(0,0,2,.3f, c, k * 45.f);
-        p.order = 1; p.dot(0,0,.62f, 3); p.order = 2; p.arc(0,0,.55f,.55f, c, 0, 360, 8); p.dot(0,0,.2f, 1); break;
-    default: // shards
-        p.path({-.8f,-.2f,-.1f,.8f,.1f,-.1f,-.8f,-.2f}, c, .15f); p.path({.1f,-.8f,.8f,-.3f,.2f,-.1f,.1f,-.8f}, 1, .12f); break;
+        p.rect(0,0,1.9f,.35f, c); p.rect(0,0,.35f,1.9f, c); p.order = 1; p.rect(0,0,1.05f,1.05f, c, 45); p.order = 2; p.rect(0,0,.4f,.4f, 1); break;
+    default: // shard
+        p.path({-.7f,-.5f,0,.7f,.7f,-.3f,-.7f,-.5f}, c, .2f); break;
     }
 }
 inline void themedBackground(std::vector<Rect>& out, bool sea, float left, float low, float high, int columns) {
@@ -192,19 +196,15 @@ inline void themedBackground(std::vector<Rect>& out, bool sea, float left, float
             }
         } else {
             // almost every cell is filled, so the real path hides in the crowd
-            for (int col = 0; col < 5; col++) for (int row = 0; low + 15 + row * 32 < high; row++) {
+            for (int col = 0; col < 4; col++) for (int row = 0; low + 15 + row * 32 < high; row++) {
                 int h = (n * 131 + col * 57 + row * 29 + col * row * 13) % 97;
                 if (h % 23 == 0) continue;
-                float px = x - 75 + 15 + col * 30.f, py = low + 15 + row * 32.f;
+                float px = x - 75 + 18.75f + col * 37.5f, py = low + 15 + row * 32.f;
                 int type = h % 11 < 5 ? 0 : 1 + h % 4;
                 size_t first = out.size();
                 limboPiece(out, px, py, type == 1 || type == 4 ? (h % 4) * 90.f : 0, type, h, -1);
-                if (h % 3 == 0) { // small piece in the gap
-                    Painter tiny{out, px + 15, py + 16, float(h % 8) * 45, 7, -1, 4};
-                    tiny.path({-1,-.8f,1,-.8f,0,1,-1,-.8f}, h % 2 ? 0 : 1, .3f);
-                }
                 for (size_t i = first; i < out.size(); i++) out[i].part = 4 + h % 2;
-                if (h % 4 == 0) {
+                if (h % 9 == 0) {
                     Painter big{out, px, py, 0, 21, -1, 5};
                     first = out.size();
                     big.path({-1,-1,1,-1,1,1,-1,1,-1,-1}, 1, .14f);
@@ -243,52 +243,127 @@ inline std::vector<Rect> generate(std::vector<Item> const& items, int index) {
         x1 = std::min(x1, i.x); x2 = std::max(x2, i.x);
         y1 = std::min(y1, i.y); y2 = std::max(y2, i.y);
     }
-    // background: dark backdrop, light streaks, scenery
     float left = x1 - 150, right = x2 + 150, low = std::max(0.f, y1 - 90), high = y2 + 180;
-    // Limbo fills everything from the ground up, so no empty area gives the path away
-    if (isLimbo(index)) { low = 0; high = std::max(y2 + 210, 330.f); }
+    bool sea = isSea(index), limbo = isLimbo(index), blood = index == 1;
+    if (limbo) { low = 0; high = std::max(y2 + 210, 330.f); }
     int columns = int((right - left) / 150) + 1;
-    bool sea = index == 9, limbo = isLimbo(index);
-    if (sea || limbo) themedBackground(out, sea, left, low, high, columns);
+    auto put = [&](float x, float y, float w, float h, int c, int layer, int order, float rot = 0) {
+        out.push_back({x, y, w, h, rot, c, layer, order});
+    };
+    if (limbo) themedBackground(out, false, left, low, high, columns);
+    // colours 10 white, 12 sand, 13 night are the fixed banner palette
+    for (int n = 0; sea && n < columns; n++) {
+        float x = left + n * 150 + 75, tall = high - low, mid = low + tall / 2;
+        put(x, mid, 151, tall, 5, -3, -40);
+        auto mine = [&](float px, float py, float r, int body) { // spiky sea mine
+            for (int k = 0; k < 3; k++) put(px, py, r * 1.5f, r * 1.5f, body, -3, -14, k * 30.f);
+            put(px, py, r * .8f, r * .8f, 0, -3, -13, 45);
+            put(px, py, r * .3f, r * .3f, 1, -3, -12, 45);
+        };
+        auto panel = [&](float px, float py, float h, int face) { // ornamented pillar
+            put(px, py, 30, h, 0, -3, -18); put(px, py, 24, h - 6, face, -3, -17);
+            for (float dy = -h / 2 + 16; dy < h / 2 - 8; dy += 24) put(px, py + dy, 10, 10, 2, -3, -16, 45);
+            put(px, py + h / 2 + 8, 16, 16, 1, -3, -19, 45);
+        };
+        if (index == 9) {
+            // waterfall of light every third column
+            if (n % 3 == 1) {
+                put(x + 20, mid, 30, tall, 6, -3, -30); put(x + 20, mid, 16, tall, 1, -3, -29);
+                for (int k = 0; k < int(tall / 34); k++) put(x + 20, low + 20 + k * 34, 17, 17, 0, -3, -28, 45);
+            }
+            panel(x - 40, low + 45 + (n * 37) % 90, 70 + (n * 23) % 40, 3);
+            mine(x + 52, high - 55 - (n * 41) % 70, 26, 4);
+            // black coral on the floor and the ceiling
+            for (int k = 0; k < 5; k++) {
+                float a = 22.f + (n * 29 + k * 41) % 30, px = x - 60 + k * 30.f;
+                put(px, low + 4, a, a, 13, -1, -7, 45);
+                put(px + 12, high - 4, a + 6, a + 6, 13, -1, -7, 45);
+                if (k % 2 == 0) put(px, low + a * .7f + 8, 3, 3, 1, -1, -6, 45);
+            }
+        } else if (index == 52) {
+            put(x, low + tall * .28f, 151, tall * .2f, 4, -3, -36);        // sea
+            put(x, low + tall * .38f, 151, 4, 10, -3, -35);                // horizon foam
+            put(x, low + 18, 151, 40, 12, -3, -34);                        // sand
+            for (int k = 0; k < 3; k++) put(x - 50 + k * 50.f, low + 34, 36, 36, 12, -3, -33, 45);
+            if (n % 2 == 0) for (int k = 0; k < 3; k++) put(x - 25 + k * 25.f, high - 40 - (k == 1) * 8, 30, 20, 10, -3, -25);
+            if (n % 4 == 1) for (int k = 0; k < 4; k++) put(x + 30, high - 75, 40, 40, 2, -3, -24, k * 22.5f);
+            panel(x - 35, low + 60 + (n * 31) % 80, 80 + (n * 17) % 40, 3);
+            mine(x + 40, low + tall * .55f + (n * 43) % 50 - 25, 24, 13);
+        } else {
+            put(x, low + tall * .78f, 151, tall * .24f, 12, -3, -37);      // glow bands
+            put(x, low + tall * .3f, 151, tall * .3f, 4, -3, -36);
+            if (n % 2 == 0) for (int k = 0; k < 4; k++) put(x + 10, high - 70, 52, 52, 10, -3, -30, k * 22.5f); // low sun
+            panel(x - 30, low + 55 + (n * 47) % 90, 75, 3);
+            mine(x + 42, high - 60 - (n * 29) % 80, 25, 3);
+            for (int k = 0; k < 4; k++) { // dark reef with golden crystals
+                float a = 34.f + (n * 29 + k * 41) % 24, px = x - 56 + k * 38.f;
+                put(px, low + 2, a, a, 13, -1, -7, 45);
+                if (k % 2 == n % 2) { put(px, low + a * .7f + 10, 10, 26, 2, -1, -6); put(px, low + a * .7f + 24, 8, 8, 1, -1, -5, 45); }
+            }
+        }
+        for (int k = 0; k < 3; k++)
+            put(x - 70 + (n * 53 + k * 41) % 140, low + 50 + (n * 29 + k * 67) % int(tall - 60), 5, 5, 10, -3, -9, 45);
+    }
     for (int n = 0; !sea && !limbo && n < columns; n++) {
         float x = left + n * 150 + 75, tall = high - low;
-        out.push_back({x, (low + high) / 2, 151, tall, 0, 5, -3, -40});
-        // far hills and light beams
+        put(x, (low + high) / 2, 151, tall, 5, -3, -40);
+        if (!blood) {
+        float beam = tall * (.35f + .1f * ((n * 7 + index) % 5));
+        put(x - 35, high - beam / 2, 26, beam, 6, -3, -30);
+        put(x - 35, high - beam / 2, 6, beam, 4, -3, -29);
+        // two rows of jagged mountains for depth
+        for (int k = 0; k < 2; k++) {
+            float h = 50.f + ((n * 37 + k * 53 + index * 11) % 80);
+            float px = x - 40 + k * 75.f;
+            put(px, low + h / 2 - 15, h * .7f, h * .7f, k ? 3 : 4, -3, -26 + k, 45);
+            put(px, low + h / 2 - 15 + h * .35f, 8, 8, k ? 0 : 1, -3, -20, 45);
+        }
         for (int k = 0; k < 3; k++) {
-            float h = 40.f + ((n * 37 + k * 23 + index * 11) % 70);
-            out.push_back({x - 50 + k * 50.f, low + h / 2, 46, h, 0, 3, -3, -30});
-            out.push_back({x - 50 + k * 50.f, low + h, 30, 30, 45, 3, -3, -29});
+            float size = 4.f + k * 2;
+            put(x - 70 + ((n * 53 + k * 41) % 140), low + 70 + ((n * 29 + k * 67 + index) % int(tall - 80)), size, size, k % 2 ? 1 : 2, -3, -10, 45);
         }
-        float beam = tall * (.3f + .1f * ((n * 7 + index) % 5));
-        out.push_back({x - 30, high - beam / 2, 10, beam, 0, 3, -3, -20});
-        out.push_back({x + 45, high - beam / 3, 4, beam * .66f, 0, 4, -3, -19});
-        // twinkles
-        for (int k = 0; k < 4; k++) {
-            float px = x - 70 + ((n * 53 + k * 41) % 140), py = low + 60 + ((n * 29 + k * 67 + index) % int(tall - 70));
-            out.push_back({px, py, 4.f + k % 2 * 3, 4.f + k % 2 * 3, 45, k % 2 ? 1 : 2, -3, -10});
         }
-        out.push_back({x - 30, high - beam / 2, 26, beam, 0, 6, -3, -21});
-        if (n % 3 == 1) {
-            float mx = x + 20, my = y2 + 150;
-            for (int k = 0; k < 4; k++) out.push_back({mx, my, 34.f + k * 16, 34.f + k * 16, k * 22.5f, 6, -3, -18 + k});
-            out.push_back({mx, my, 26, 26, 0, 1, -3, -12});
-            out.push_back({mx, my, 26, 26, 45, 1, -3, -12});
+        if (blood) {
+            // red backlight behind black silhouettes
+            if (n % 2 == 0) for (float size : {150.f, 95.f}) put(x, low + tall * .55f, size, size, 6, -3, -35, 45);
+            // thorns grow from the ceiling and the floor, uneven on purpose
+            put(x, high - 6, 151, 16, 3, -1, -8);
+            put(x, low + 2, 151, 10, 3, -1, -8);
+            for (int k = 0; k < 5; k++) {
+                float a = 24.f + ((n * 29 + k * 41) % 34), b = 14.f + ((n * 43 + k * 23) % 24), px = x - 60 + k * 30.f;
+                put(px, high - 12, a, a, 3, -1, -7, 45);
+                put(px + 9, low + 6, b, b, 3, -1, -7, 45);
+            }
+            // thin hanging blades with a dim tip
+            for (int k = 0; k < 2; k++) {
+                float len = 50.f + ((n * 37 + k * 61) % 90), px = x - 42 + k * 70.f;
+                put(px, high - len / 2, 9, len, 3, -3, -22);
+                put(px - 5, high - len / 2, 1.5f, len, 4, -3, -21);
+                put(px + 5, high - len / 2, 1.5f, len, 4, -3, -21);
+                put(px, high - len, 11, 11, 0, -3, -20, 45);
+            }
+            // embers
+            for (int k = 0; k < 4; k++) {
+                float px = x - 70 + ((n * 53 + k * 41) % 140), py = low + 40 + ((n * 29 + k * 67) % int(tall - 60));
+                put(px, py, 3.5f, 3.5f, k % 2 ? 2 : 1, -3, -9, 45);
+                put(px, py, 13, 13, 6, -3, -10, 45);
+            }
+            // a demon watching from the dark
+            if (n % 4 == 1) {
+                float hy = low + tall * .62f;
+                put(x, hy, 74, 58, 3, -3, -15); put(x, hy - 28, 52, 52, 3, -3, -15, 45);
+                for (int side : {-1, 1}) {
+                    put(x + side * 40, hy + 34, 12, 52, 3, -3, -15, side * 35.f);
+                    put(x + side * 17, hy + 6, 17, 7, 1, -3, -12, side * -18.f);
+                    put(x + side * 17, hy + 6, 30, 22, 6, -3, -13);
+                    put(x + side * 17, hy + 6, 7, 3, 2, -3, -11, side * -18.f);
+                }
+                for (int k = -2; k <= 2; k++) put(x + k * 11.f, hy - 22, 7, 7, 4, -3, -14, 45);
+            }
+                } else {
+            Painter p{out, x, y2 + (n % 2 ? 135.f : 105.f), 0, 30, -3, -5};
+            p.shape(n % 2 ? st.extra : st.sky);
         }
-        float tower = 90.f + (n * 61 + index * 7) % 90, tx = x + (n % 2 ? 35.f : -35.f);
-        out.push_back({tx, low + tower / 2, 34, tower, 0, 5, -3, -27});
-        for (int side : {-1, 1}) out.push_back({tx + side * 17, low + tower / 2, 2, tower, 0, 4, -3, -26});
-        out.push_back({tx, low + tower, 42, 4, 0, 4, -3, -26});
-        for (int w = 0; w < int(tower / 18) - 1; w++) for (int side : {-1, 1})
-            if ((w * 3 + n + side) % 4) out.push_back({tx + side * 7, low + 14 + w * 18, 5, 8, 0, (w + n) % 3 ? 4 : 2, -3, -25});
-        float chain = 30.f + (n * 23) % 50;
-        for (int c = 0; c * 10 < chain; c++) out.push_back({x + 68, high - 5 - c * 10, c % 2 ? 3.f : 7.f, 9, 0, 4, -3, -16});
-        out.push_back({x + 68, high - chain - 10, 11, 11, 45, 1, -3, -15});
-        if (n % 2 == 0) {
-            Painter ring{out, x - 20, y2 + 55, 0, 62, -3, -24};
-            ring.arc(0, 0, 1, 1, 4, 0, 360, 20); ring.arc(0, 0, .72f, .72f, 7, 0, 360, 16);
-        }
-        Painter p{out, x, y2 + (n % 2 ? 130.f : 100.f), 0, 30, -3, -5};
-        p.shape(n % 2 ? st.extra : st.sky);
     }
     auto hasBlock = [&](float x, float y) {
         return std::any_of(items.begin(), items.end(), [&](Item const& i) {
@@ -296,113 +371,98 @@ inline std::vector<Rect> generate(std::vector<Item> const& items, int index) {
         });
     };
     for (auto const& i : items) {
-        int look = int(std::abs(i.x) / 30) * 7 + int(std::abs(i.y) / 30) * 3;
+        int column = int(std::abs(i.x) / 30), look = column * 7 + int(std::abs(i.y) / 30) * 3;
         if (limbo && (i.kind == Block || i.kind == Spike)) {
             limboPiece(out, i.x, i.y, i.rot, i.kind == Spike, look, 5);
+            continue;
+        }
+        if (sea && i.kind == Block) {
+            put(i.x, i.y, 30.2f, 30.2f, 3, 5, 0);
+            if (look % 2) { put(i.x, i.y, 17, 17, 0, 5, 1, 45); put(i.x, i.y, 9, 9, index == 9 ? 1 : 2, 5, 2, 45); }
+            else { put(i.x, i.y, 20, 20, 4, 5, 1); put(i.x, i.y, 8, 8, 1, 5, 2, 45); }
+            for (auto [dx, dy] : {std::pair{0, 1}, {0, -1}, {1, 0}, {-1, 0}}) {
+                if (hasBlock(i.x + dx * 30.f, i.y + dy * 30.f)) continue;
+                put(i.x + dx * 13.5f, i.y + dy * 13.5f, dx ? 3.f : 30.f, dy ? 3.f : 30.f, 1, 5, 4);
+                put(i.x + dx * 16.5f, i.y + dy * 16.5f, dx ? 4.f : 30.f, dy ? 4.f : 30.f, 0, 5, 3);
+                put(i.x + dx * 21.f, i.y + dy * 21.f, dx ? 8.f : 30.f, dy ? 8.f : 30.f, 6, -1, -2);
+            }
+            continue;
+        }
+        if (blood && i.kind == Block) {
+            put(i.x, i.y, 30.2f, 30.2f, 3, 5, 0);
+            if (look % 4 == 0) { put(i.x, i.y, 16, 16, 4, 5, 1, 45); put(i.x, i.y, 9, 9, 3, 5, 2, 45); }
+            else if (look % 4 == 2) put(i.x, i.y, 30, 2.2f, 4, 5, 1, -45);
+            for (auto [dx, dy] : {std::pair{0, 1}, {0, -1}, {1, 0}, {-1, 0}}) {
+                if (hasBlock(i.x + dx * 30.f, i.y + dy * 30.f)) continue;
+                put(i.x + dx * 14.f, i.y + dy * 14.f, dx ? 2.f : 30.f, dy ? 2.f : 30.f, 0, 5, 3);
+                put(i.x + dx * 17.f, i.y + dy * 17.f, dx ? 9.f : 30.f, dy ? 9.f : 30.f, 6, -1, -2);
+                if (dy == -1 && column % 3 == 1) { put(i.x, i.y - 24, 2, 18, 0, 5, 3); put(i.x, i.y - 34, 5, 5, 1, 5, 4, 45); }
+            }
+            continue;
+        }
+        if (blood && i.kind == Spike) {
+            Painter p{out, i.x, i.y, i.rot, 15, 5};
+            for (int row = 0; row < 4; row++) p.rect(0, -.72f + row * .46f, 1.65f - row * .44f, .48f, 3);
+            p.order = 2; p.path({-.95f,-.95f,0,.95f,.95f,-.95f}, 0, .14f); p.rect(0, -.3f, .22f, .22f, 1, 45);
+            p.layer = -1; p.order = -2; p.rect(0, -.1f, 1.5f, 1.5f, 6, 45);
             continue;
         }
         if (i.kind == Block) {
             Painter p{out, i.x, i.y, i.rot, 15, 5};
             p.rect(0, 0, 2, 2, 3);
-            p.order = 1; p.rect(0, -.5f, 1.8f, .8f, 4); p.rect(0, .5f, 1.5f, .12f, 4);
-            p.path({-.62f,-.62f,.62f,-.62f,.62f,.62f,-.62f,.62f,-.62f,-.62f}, 4, .07f);
-            for (float cx : {-.72f, .72f}) for (float cy : {-.72f, .72f}) p.rect(cx, cy, .14f, .14f, 1, 45);
-            p.rect(0, .62f, 1.8f, .55f, 6); p.line(-.55f, .25f, -.2f, .6f, 7, .1f);
+            p.order = 1; p.rect(0, -.35f, 1.75f, 1.05f, 4); p.rect(-.2f, .55f, 1.2f, .14f, 1);
             p.order = 2;
-            int variant = (int(std::abs(i.x) / 30) + 2 * int(std::abs(i.y) / 30)) % 6;
-            if (variant == 2) { p.s = 10; p.shape(st.spike); }
-            else if (variant == 5) { p.dot(0, 0, .42f, 4); p.dot(0, 0, .24f, 0); p.order = 3; p.dot(0, 0, .09f, 1); }
-            else { p.s = 9; p.shape(st.block); }
-            p.s = 15;
-            if (sea || limbo) themedBlock(out, sea, i.x, i.y, variant);
-            // bright rim and glow only on open sides
+            if (look % 3 == 0) { p.s = 8; p.shape(st.block); p.s = 15; }
+            else if (look % 3 == 1) { p.rect(0, 0, .8f, .8f, 6, 45); p.rect(0, 0, .42f, .42f, 0, 45); }
+            else { p.rect(-.55f, -.55f, .2f, .2f, 1, 45); p.rect(.55f, -.55f, .2f, .2f, 1, 45); p.rect(0, -.1f, 1.1f, .14f, 0, -35); }
             for (auto [dx, dy] : {std::pair{0, 1}, {0, -1}, {1, 0}, {-1, 0}}) {
                 if (hasBlock(i.x + dx * 30.f, i.y + dy * 30.f)) continue;
-                Painter edge{out, i.x, i.y, 0, 15, 5, 3};
+                Painter edge{out, i.x, i.y, 0, 15, 5, 5};
                 edge.rect(dx * .9f, dy * .9f, dx ? .2f : 2, dy ? .2f : 2, 0);
-                edge.order = 4; edge.rect(dx * .72f, dy * .72f, dx ? .07f : 1.8f, dy ? .07f : 1.8f, 1);
-                if (dy == -1 || dx == 1) {
-                    Painter depth{out, i.x, i.y, 0, 15, 1};
-                    depth.order = dy ? 2 : 1;
-                    depth.rect(dx * 1.22f + (dy ? .22f : 0), dy * 1.22f - (dx ? .22f : 0), dx ? .44f : 2, dy ? .44f : 2, 4);
-                    depth.order = 3;
-                    depth.rect(dx * 1.45f + (dy ? .44f : 0), dy * 1.45f - (dx ? .44f : 0), dx ? .07f : 2, dy ? .07f : 2, 0);
+                edge.layer = -1; edge.order = -2; edge.rect(dx * 1.25f, dy * 1.25f, dx ? .5f : 2, dy ? .5f : 2, 6);
+                // blood runs down from open bottoms, small crystals grow on open tops
+                if (dy == -1 && blood) {
+                    float len = .4f + (column % 3) * .45f;
+                    edge.layer = 5; edge.rect(.3f, -1 - len / 2, .22f, len, 0); edge.rect(.3f, -1 - len, .36f, .36f, 1, 45);
+                } else if (dy == 1 && column % 2 == 0) {
+                    edge.rect(-.3f, 1.25f, .34f, .34f, 1, 45);
                 }
-                Painter glow{out, i.x, i.y, 0, 15, -1};
-                glow.order = -3; glow.rect(dx * 1.45f, dy * 1.45f, dx ? .9f : 2, dy ? .9f : 2, 6);
-                glow.order = -2; glow.rect(dx * 1.2f, dy * 1.2f, dx ? .4f : 2, dy ? .4f : 2, 7); glow.order = 0;
-                int seed = int(std::abs(i.x) / 30);
-                if (dy == 1) for (int k = 0; k < 3; k++) {
-                    float h = .2f + ((seed + k * 2) % 4) * .12f;
-                    glow.rect(-.6f + k * .6f, 1 + h / 2, .09f, h, 0);
-                    glow.rect(-.6f + k * .6f, 1.1f + h, .16f, .16f, k == seed % 3 ? 2 : 1, 45);
-                }
-                if (dy == -1 && seed % 2 == 0) {
-                    glow.rect(.2f, -1.4f, .07f, .8f, 4);
-                    glow.rect(.2f, -1.9f, .28f, .28f, 2, 45);
-                }
-                glow.order = -1; glow.rect(dx * 1.45f, dy * 1.45f, dx ? .12f : 2, dy ? .12f : 2, 4); glow.order = 0;
-                glow.rect(dx * 1.2f, dy * 1.2f, dx ? .4f : 2, dy ? .4f : 2, 4);
             }
         } else if (i.kind == Spike) {
             Painter p{out, i.x, i.y, i.rot, 15, 5};
-            for (int row = 0; row < 7; row++) p.rect(0, -.86f + row * .27f, 1.8f - row * .26f, .28f, row < 3 ? 4 : 3);
-            p.order = 1; p.rect(0, -.15f, .12f, 1.3f, 4);
-            p.order = 2; p.dot(0, 1.2f, .09f, 1); p.dot(0, 1.05f, .34f, 6);
-            p.path({-1.15f,-1,0,1.2f,1.15f,-1}, 7, .2f);
-            p.path({-.95f,-.95f,0,.95f,.95f,-.95f}, 0, .18f);
+            for (int row = 0; row < 4; row++) p.rect(0, -.72f + row * .46f, 1.65f - row * .44f, .48f, row < 2 ? 4 : 3);
+            p.order = 2;
+            p.path({-.95f,-.95f,0,.95f,.95f,-.95f}, 0, .2f);
             p.line(-.95f, -.95f, .95f, -.95f, 1, .14f);
-            p.s = 5; p.cy -= 4; p.shape(st.spike);
+            p.rect(0, .95f, .26f, .26f, 1, 45);
+            p.layer = -1; p.order = -2; p.rect(0, -.1f, 1.7f, 1.7f, 6, 45);
         } else if (i.kind == Slope) {
             float hw = i.w / 2, hh = i.h / 2, mx = i.fx ? -1.f : 1.f, my = i.fy ? -1.f : 1.f;
             Painter p{out, i.x, i.y, i.rot, 1, 5};
             auto seg = [&](float ax, float ay, float bx, float by, int c, float width) {
                 p.line(ax * mx, ay * my, bx * mx, by * my, c, width);
             };
-            // base shape rises to the right: filled with thin columns
-            int n = std::max(8, int(i.w / 3));
+            int n = std::max(5, int(i.w / 6));
             for (int k = 0; k < n; k++) {
                 float cw = i.w / n, x = -hw + cw * (k + .5f), h = i.h * (k + .5f) / n;
-                p.order = 0; p.rect(x * mx, (-hh + h / 2) * my, cw + .3f, h, 3);
-                p.order = 1; p.rect(x * mx, (-hh + h * .25f) * my, cw + .3f, h * .5f, 4);
+                p.rect(x * mx, (-hh + h / 2) * my, cw + .3f, h, 3);
             }
             p.order = 3; seg(-hw, -hh, hw, hh, 0, 3.2f); seg(-hw, -hh, hw, -hh, 0, 1.8f); seg(hw, -hh, hw, hh, 0, 1.8f);
             p.order = 4; seg(-hw + 3, -hh + .5f, hw - .5f, hh - 3, 1, 1.2f);
-            p.layer = -1; p.order = -2; seg(-hw, -hh, hw, hh, 7, 9); p.order = -3; seg(-hw, -hh, hw, hh, 6, 18);
-            p.layer = 5; p.order = 5;
-            for (float t : {.3f, .6f}) p.rect((-hw + i.w * (t + .12f)) * mx, (-hh + i.h * t * .5f) * my, 4, 4, 2, 45);
+            p.layer = -1; p.order = -2; seg(-hw, -hh, hw, hh, 7, 9);
         } else if (i.kind == Pad) {
             Painter p{out, i.x, i.y, i.rot, 15, -1};
-            p.order = -2; p.rect(0, .5f, 2.6f, 2, 6); p.rect(0, .1f, 1.8f, 1, 6);
-            p.order = 0; p.rect(0, -.3f, 2.3f, .16f, 0); p.rect(0, -.3f, 1.4f, .07f, 1);
-            for (int k = 0; k < 3; k++) p.path({-.6f + k * .1f, .5f + k * .55f, 0, .9f + k * .55f, .6f - k * .1f, .5f + k * .55f}, k == 1 ? 1 : 0, .14f - k * .03f);
-            for (float x : {-1.1f, 1.1f}) p.dot(x, .5f, .1f, 2);
+            p.rect(0, .3f, 2.2f, 1.6f, 6);
+            p.order = 1; p.rect(0, -.3f, 2.3f, .16f, 0);
+            for (int k = 0; k < 2; k++) p.path({-.6f, .6f + k * .6f, 0, 1.f + k * .6f, .6f, .6f + k * .6f}, k, .14f);
         } else {
             float r = i.kind == Saw ? 34 : i.kind == Portal ? 46 : 22;
             Painter p{out, i.x, i.y, 0, r, -1};
-            p.order = -3; p.arc(0, 0, 1.25f, 1.25f, 6, 0, 360, 14); p.dot(0, 0, .55f, 6);
-            p.order = 0; p.arc(0, 0, 1, 1, 4, 0, 360, 14);
-            p.order = 1; p.arc(0, 0, .82f, .82f, 0, 0, 360, 12); p.arc(0, 0, 1.1f, 1.1f, 7, 0, 360, 16);
-            for (int k = 0; k < 8; k++) {
-                float a = k * .7854f;
-                p.dot(1.25f * std::cos(a), 1.25f * std::sin(a), k % 2 ? .07f : .11f, k % 2 ? 2 : 1);
-            }
-            if (i.kind == Saw) {
-                for (int k = 0; k < 6; k++) p.rect(0, 0, 2.3f, .16f, 4, k * 30.f);
-                p.order = 2; p.layer = 5; p.s = r * .5f; p.shape(st.spike);
-            }
-        }
-    }
-    if (limbo) { // copies of the real floor at other heights, drawn exactly the same way
-        for (float shift : {0.f, -96.f, 96.f, 192.f}) { // 0 continues the real row past its ends
-            float y = y1 + shift;
-            if (y < 15) y = y1 + 288 - shift; // no room below the ground: go higher
-            for (float x = x1 - 60; x <= x2 + 61; x += 30) {
-                int look = int(std::abs(x) / 30) * 7 + int(std::abs(y) / 30) * 3;
-                if (!std::any_of(items.begin(), items.end(), [&](Item const& i) {
-                        return std::abs(i.x - x) < 24 && std::abs(i.y - y) < 24;
-                    }))
-                    limboPiece(out, x, y, 0, 0, look, 5);
+            p.rect(0, 0, 1.45f, 1.45f, 6, 45);
+            p.order = 1; p.arc(0, 0, 1.05f, 1.05f, 0, 0, 360, 10);
+            for (int k = 0; k < 4; k++) {
+                float a = k * 1.5708f + .7854f;
+                p.rect(1.3f * std::cos(a), 1.3f * std::sin(a), .2f, .2f, k % 2 ? 2 : 1, 45);
             }
         }
     }

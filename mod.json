@@ -6,10 +6,11 @@
   },
   "id": "aidecor.editor",
   "name": "AI Decor",
-  "version": "1.23.0",
+  "version": "1.27.0",
   "developer": "aidecor",
   "description": "50 offline decoration styles",
   "settings": {
+    "effects": { "type": "bool", "name": "Мерцание и тряска", "default": true },
     "bpm": { "type": "int", "name": "BPM музыки", "default": 140, "min": 40, "max": 300 }
   }
 }
